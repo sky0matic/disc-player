@@ -1,5 +1,17 @@
 import { getAccessToken } from './auth';
 
+/** Spotify's own explanation from an error body, e.g. "Player command failed: Restriction violated". */
+export function apiErrorText(err: unknown): string {
+  if (!(err instanceof ApiError)) return '';
+  try {
+    const body = JSON.parse(err.message) as { error?: { message?: string; reason?: string } };
+    const m = body.error?.message ?? '';
+    return `${err.status}${m ? `: ${m}` : ''}`;
+  } catch {
+    return String(err.status);
+  }
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -46,11 +58,12 @@ export const spotify = {
 
   play: (deviceId: string) => api(`/me/player/play?${q({ device_id: deviceId })}`, { method: 'PUT' }),
 
-  setShuffle: (on: boolean, deviceId: string) =>
-    api(`/me/player/shuffle?${q({ state: String(on), device_id: deviceId })}`, { method: 'PUT' }),
+  // device_id is optional: without it Spotify targets whichever device is active.
+  setShuffle: (on: boolean, deviceId?: string) =>
+    api(`/me/player/shuffle?${q({ state: String(on), ...(deviceId ? { device_id: deviceId } : {}) })}`, { method: 'PUT' }),
 
-  setRepeat: (mode: 'off' | 'context' | 'track', deviceId: string) =>
-    api(`/me/player/repeat?${q({ state: mode, device_id: deviceId })}`, { method: 'PUT' }),
+  setRepeat: (mode: 'off' | 'context' | 'track', deviceId?: string) =>
+    api(`/me/player/repeat?${q({ state: mode, ...(deviceId ? { device_id: deviceId } : {}) })}`, { method: 'PUT' }),
 
   // Library endpoints from the February 2026 Web API changes: Spotify URIs passed as a
   // comma-separated `uris` query parameter (not a JSON body).

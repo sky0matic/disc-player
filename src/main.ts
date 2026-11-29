@@ -1,6 +1,6 @@
 import './style.css';
 import { getAccessToken, handleRedirect, hasClientId, isLoggedIn, login, logout } from './auth';
-import { ApiError, spotify } from './api';
+import { ApiError, apiErrorText, spotify } from './api';
 import { extractPalette } from './color';
 import type { Action, CdPlayer3D, LcdState, Phase } from './cdplayer3d';
 import { sfxSpinUp, unlockSfx } from './sfx';
@@ -474,22 +474,48 @@ async function togglePlay() {
   await player.togglePlay();
 }
 
+const REASONS: Record<string, string> = {
+  not_paused: 'while playing',
+  context_disallow: 'for what is playing (e.g. a single song or a radio)',
+  endless_context: 'for this endless/radio queue',
+  dj_disallow: 'while the DJ is on',
+  smart_shuffle: 'while Smart Shuffle is on',
+};
+const explain = (reasons?: string[]) => (reasons?.length ? REASONS[reasons[0]] ?? `(${reasons[0]})` : '');
+
+/** Try on this player first; if Spotify says no device/command failed, try the active device. */
+async function onActiveDevice(cmd: (device?: string) => Promise<unknown>) {
+  try {
+    await cmd(deviceId || undefined);
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 404 || err.status === 403) && deviceId) await cmd(undefined);
+    else throw err;
+  }
+}
+
 async function cycleRepeat() {
   if (!state) return;
   const next = REPEAT_MODES[(state.repeat_mode + 1) % 3];
+  const r = state.restrictions;
+  const blocked = next === 'track' ? r?.disallow_toggling_repeat_track_reasons : r?.disallow_toggling_repeat_context_reasons;
+  if (blocked?.length) return toast(`Repeat isn't available ${explain(blocked)}.`);
   try {
-    await spotify.setRepeat(next, deviceId);
-  } catch {
-    toast('Could not change repeat.');
+    await onActiveDevice((d) => spotify.setRepeat(next, d));
+  } catch (err) {
+    console.warn('[repeat]', err);
+    toast(`Could not change repeat (${apiErrorText(err) || 'network'}).`);
   }
 }
 
 async function toggleShuffle() {
   if (!state) return;
+  const blocked = state.restrictions?.disallow_toggling_shuffle_reasons;
+  if (blocked?.length) return toast(`Shuffle isn't available ${explain(blocked)}.`);
   try {
-    await spotify.setShuffle(!state.shuffle, deviceId);
-  } catch {
-    toast('Could not change shuffle.');
+    await onActiveDevice((d) => spotify.setShuffle(!state!.shuffle, d));
+  } catch (err) {
+    console.warn('[shuffle]', err);
+    toast(`Could not change shuffle (${apiErrorText(err) || 'network'}).`);
   }
 }
 

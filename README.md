@@ -45,9 +45,10 @@ device. Playback controls work from both sides. If playback moves to another dev
 ### CD player view
 
 The button next to *Log out* switches to a portable CD player seen from above, and the app
-remembers your choice. The CD spins behind a smoked window in the lid. A backlit screen
-shows PLAY/PAUSE, the elapsed time, SHUF/REP/REP1 and the like heart, and scrolls the
-song, artist and album. The buttons work like a real player:
+remembers your choice. The player has a hinged lid with the CD bulge pressed into it, a clear
+window where you watch the disc spin, a small LCD (PLAY/PAUSE, time, SHUF/REP/REP1/heart and a
+scrolling song · artist · album line), SHUFFLE / REPEAT / LIKE keys with LEDs on the lid, and
+the transport keys on the front edge:
 
 - **◀◀ / ▶▶**: tap to skip. Hold to scan through the song 5 s at a time, and release to jump there.
 - **◀◀** past the first 3 s restarts the song instead of going back.

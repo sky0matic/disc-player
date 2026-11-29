@@ -50,11 +50,14 @@
         </div>
       </header>
 
-      <!-- CD player variant -->
+      <!-- CD player variant: a portable player seen from above -->
       <div class="discman">
         <div class="dm-body">
+          <div class="dm-hinge" aria-hidden="true"><span></span><span></span></div>
           <div class="dm-lid">
-            <span class="dm-brand">DISC PLAYER</span>
+            <span class="dm-print dm-brand" aria-hidden="true">DISC PLAYER</span>
+            <span class="dm-print dm-esp" aria-hidden="true">ANTI-SKIP<br />40 SEC</span>
+            <div class="dm-bulge" aria-hidden="true"></div>
             <div class="dm-window">
               <span class="dm-spindle" aria-hidden="true"></span>
               <div class="dm-cd" aria-hidden="true">
@@ -65,40 +68,48 @@
               </div>
               <span class="dm-glass" aria-hidden="true"></span>
             </div>
-            <span class="dm-sub">DIGITAL AUDIO · ANTI-SKIP</span>
-          </div>
 
-          <div class="dm-front">
-            <div class="dm-lcd">
-              <span class="lcd-status" id="lcd-status">NO DISC</span>
-              <span class="lcd-flags" aria-hidden="true">
-                <span id="lcd-shuf">SHUF</span><span id="lcd-rep">REP</span><span id="lcd-like">&#9829;</span>
-              </span>
-              <span class="lcd-marquee"><span class="lcd-marquee-track" id="lcd-text">OPEN SPOTIFY AND PICK DISC PLAYER</span></span>
-              <span class="lcd-time" id="lcd-time">0:00</span>
-            </div>
-            <div class="dm-buttons">
-              <button class="dm-btn small" id="dm-shuffle" type="button" aria-label="Shuffle" aria-pressed="false">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>
-              </button>
-              <button class="dm-btn" id="dm-prev" type="button" aria-label="Previous track (hold to rewind)">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 6v12L3 12z"/><path d="M21 6v12l-9-6z"/></svg>
-              </button>
-              <button class="dm-btn play" id="dm-play" type="button" aria-label="Play">
-                <svg class="i-play" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8V4z"/></svg>
-                <svg class="i-pause" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
-              </button>
-              <button class="dm-btn" id="dm-next" type="button" aria-label="Next track (hold to fast-forward)">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M3 6v12l9-6z"/><path d="M12 6v12l9-6z"/></svg>
-              </button>
-              <button class="dm-btn small" id="dm-repeat" type="button" aria-label="Repeat: off" aria-pressed="false">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
-              </button>
-              <button class="dm-btn small" id="dm-like" type="button" aria-label="Save to Liked Songs" aria-pressed="false">
-                <svg class="i-heart" viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>
-              </button>
+            <div class="dm-panel">
+              <div class="dm-lcd">
+                <span class="lcd-status" id="lcd-status">NO DISC</span>
+                <span class="lcd-flags" aria-hidden="true">
+                  <span id="lcd-shuf">SHUF</span><span id="lcd-rep">REP</span><span id="lcd-like">&#9829;</span>
+                </span>
+                <span class="lcd-marquee"><span class="lcd-marquee-track" id="lcd-text">OPEN SPOTIFY AND PICK DISC PLAYER</span></span>
+                <span class="lcd-time" id="lcd-time">0:00</span>
+              </div>
+              <div class="dm-modes">
+                <div class="dm-key-wrap">
+                  <button class="dm-btn small" id="dm-shuffle" type="button" aria-label="Shuffle" aria-pressed="false"><span class="dm-led" aria-hidden="true"></span></button>
+                  <span class="dm-print dm-label" aria-hidden="true">SHUFFLE</span>
+                </div>
+                <div class="dm-key-wrap">
+                  <button class="dm-btn small" id="dm-repeat" type="button" aria-label="Repeat: off" aria-pressed="false"><span class="dm-led" aria-hidden="true"></span></button>
+                  <span class="dm-print dm-label" aria-hidden="true">REPEAT</span>
+                </div>
+                <div class="dm-key-wrap">
+                  <button class="dm-btn small" id="dm-like" type="button" aria-label="Save to Liked Songs" aria-pressed="false"><span class="dm-led" aria-hidden="true"></span></button>
+                  <span class="dm-print dm-label" aria-hidden="true">&#9829; LIKE</span>
+                </div>
+              </div>
             </div>
           </div>
+        </div>
+
+        <!-- Front edge: transport keys -->
+        <div class="dm-front">
+          <span class="dm-jack" aria-hidden="true"></span>
+          <button class="dm-btn key" id="dm-prev" type="button" aria-label="Previous track (hold to rewind)">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 6v12L3 12z"/><path d="M21 6v12l-9-6z"/></svg>
+          </button>
+          <button class="dm-btn key play" id="dm-play" type="button" aria-label="Play">
+            <svg class="i-play" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8V4z"/></svg>
+            <svg class="i-pause" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+          </button>
+          <button class="dm-btn key" id="dm-next" type="button" aria-label="Next track (hold to fast-forward)">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M3 6v12l9-6z"/><path d="M12 6v12l9-6z"/></svg>
+          </button>
+          <span class="dm-hold" aria-hidden="true"><span></span></span>
         </div>
       </div>
 

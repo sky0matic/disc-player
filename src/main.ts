@@ -5,6 +5,8 @@ import { extractPalette } from './color';
 import type { Action, CdPlayer3D, LcdState, Phase } from './cdplayer3d';
 import { sfxSpinUp, unlockSfx } from './sfx';
 import { keepAlive, primeKeepAlive, reclaimMediaSession } from './media';
+import { type Device, type Playlist, fetchPlaylists, fetchRemoteState, listDevices, remote } from './remote';
+import { fullscreenSupported, isFullscreen, savedKeepOn, setKeepOn, toggleFullscreen, wakeLockSupported } from './screen';
 
 // ---------- DOM ----------
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -20,6 +22,20 @@ const el = {
   startText: $('start-text'),
   btnStart: $<HTMLButtonElement>('btn-start'),
   btnLogout: $<HTMLButtonElement>('btn-logout'),
+  btnMenu: $<HTMLButtonElement>('btn-menu'),
+  menu: $('menu'),
+  modeHere: $<HTMLButtonElement>('mode-here'),
+  modeRemote: $<HTMLButtonElement>('mode-remote'),
+  modeHint: $('mode-hint'),
+  rowWake: $('row-wake'),
+  toggleWake: $<HTMLInputElement>('toggle-wake'),
+  btnFullscreen: $<HTMLButtonElement>('btn-fullscreen'),
+  btnLibrary: $<HTMLButtonElement>('btn-library'),
+  library: $('library'),
+  libraryGrid: $('library-grid'),
+  libraryStatus: $('library-status'),
+  btnLibraryClose: $<HTMLButtonElement>('btn-library-close'),
+  sheetBackdrop: $('sheet-backdrop'),
   context: $('context-label'),
   disc: $<HTMLButtonElement>('disc'),
   discArts: [...document.querySelectorAll<HTMLElement>('.disc-art')],
@@ -95,6 +111,93 @@ let currentAlbumUri = '';
 let pausedAt = 0; // when the SDK last reported a pause
 let userPausedAt = 0; // when *we* last asked to pause
 
+// ---------- Playback mode ----------
+// 'here': the browser plays (Web Playback SDK). 'remote': Disc Player shows and
+// controls the Spotify app (or any other device), which does the playing.
+type Mode = 'here' | 'remote';
+const MODE_KEY = 'disc.mode';
+const isPhone = () => matchMedia('(pointer: coarse)').matches && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+function savedMode(): Mode {
+  try {
+    const m = localStorage.getItem(MODE_KEY);
+    if (m === 'here' || m === 'remote') return m;
+  } catch {
+    /* ignore */
+  }
+  return isPhone() ? 'remote' : 'here';
+}
+const mode: Mode = savedMode();
+let remoteDevice: Device | null = null;
+
+/** Every playback command goes through here, whichever mode is on. */
+const ctl = {
+  ready: () => (mode === 'here' ? player !== null : true),
+  pause: () => (mode === 'here' ? player?.pause() : remote.pause().finally(pollSoon)),
+  resume: () => (mode === 'here' ? player?.resume() : remote.resume().finally(pollSoon)),
+  togglePlay: () => (mode === 'here' ? player?.togglePlay() : (state?.paused ?? true) ? ctl.resume() : ctl.pause()),
+  next: () => (mode === 'here' ? player?.nextTrack() : remote.next().finally(pollSoon)),
+  previous: () => (mode === 'here' ? player?.previousTrack() : remote.previous().finally(pollSoon)),
+  seek: (ms: number) => (mode === 'here' ? player?.seek(ms) : remote.seek(ms).finally(pollSoon)),
+  // Only the browser player's own volume; never touch the phone's volume in remote mode.
+  setVolume: (v: number) => (mode === 'here' ? player?.setVolume(v) : Promise.resolve()),
+};
+
+// Remote mode: ask Spotify what's playing every 1.5 s while the app is on screen.
+let pollTimer = 0;
+let polling = false;
+async function poll() {
+  clearTimeout(pollTimer);
+  if (mode !== 'remote' || !isLoggedIn()) return;
+  if (document.visibilityState === 'visible' && !polling) {
+    polling = true;
+    try {
+      const r = await fetchRemoteState();
+      remoteDevice = r.device;
+      onState(r.state);
+    } catch (err) {
+      console.warn('[remote]', err);
+    } finally {
+      polling = false;
+    }
+  }
+  // Check again soon, and right when the current song should end.
+  let next = 1500;
+  if (state && !state.paused) next = Math.min(next, Math.max(300, state.duration - currentPos() + 300));
+  pollTimer = window.setTimeout(poll, next);
+}
+function pollSoon() {
+  clearTimeout(pollTimer);
+  pollTimer = window.setTimeout(poll, 350);
+}
+
+function startRemote() {
+  deviceId = '';
+  show('player');
+  setAway(true);
+  void poll();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void poll();
+  });
+}
+
+function setMode(m: Mode) {
+  try {
+    localStorage.setItem(MODE_KEY, m);
+  } catch {
+    /* ignore */
+  }
+  location.reload();
+}
+
+/** The device to start something on: this browser, or the phone's Spotify app. */
+async function targetDevice(): Promise<string | undefined> {
+  if (mode === 'here') return deviceId || undefined;
+  if (remoteDevice?.id) return remoteDevice.id;
+  const devices = await listDevices();
+  const pick = devices.find((d) => d.is_active) ?? devices.find((d) => d.type === 'Smartphone') ?? devices[0];
+  return pick?.id;
+}
+
 const REPEAT_MODES = ['off', 'context', 'track'] as const;
 const REPEAT_LABELS = ['Repeat: off', 'Repeat: all', 'Repeat: one'];
 
@@ -163,7 +266,13 @@ async function bringPlaybackHere(play: boolean) {
 // ---------- Rendering ----------
 function setAway(away: boolean) {
   el.device.classList.toggle('away', away);
-  el.deviceText.textContent = away ? 'Not playing on this device' : 'Playing on Disc Player';
+  if (mode === 'remote') {
+    el.deviceText.textContent = away ? 'Nothing playing in Spotify' : `Playing on ${remoteDevice?.name ?? 'Spotify'}`;
+    el.btnHere.textContent = 'Open Spotify';
+  } else {
+    el.deviceText.textContent = away ? 'Not playing on this device' : 'Playing on Disc Player';
+    el.btnHere.textContent = 'Play here';
+  }
   el.btnHere.hidden = !away;
 }
 
@@ -172,10 +281,12 @@ function onState(s: Spotify.PlaybackState | null) {
   const startedPlaying = !!s && !s.paused && (!state || state.paused);
   const newTrack = !!s && s.track_window.current_track?.uri !== state?.track_window.current_track?.uri;
   state = s;
-  keepAlive(!!s && !s.paused);
-  updatePositionState(s);
+  if (mode === 'here') {
+    keepAlive(!!s && !s.paused);
+    updatePositionState(s);
+  }
   // Spotify's iframe grabs the notification whenever it starts audio: take it back.
-  if (s && !s.paused && (startedPlaying || newTrack)) {
+  if (mode === 'here' && s && !s.paused && (startedPlaying || newTrack)) {
     reclaimMediaSession(400);
     reclaimMediaSession(1500);
   }
@@ -185,10 +296,16 @@ function onState(s: Spotify.PlaybackState | null) {
     screens.player.classList.remove('playing');
     setAway(true);
     if (!currentUri) {
-      el.title.textContent = 'Nothing playing here';
-      el.artist.textContent = 'Start something in any Spotify app and pick “Disc Player”,';
-      el.album.textContent = 'or tap “Play here” to resume.';
-      setLcdText('Open Spotify and pick Disc Player');
+      el.title.textContent = mode === 'remote' ? 'Nothing playing' : 'Nothing playing here';
+      if (mode === 'remote') {
+        el.artist.textContent = 'Pick a playlist, or start something in the Spotify app.';
+        el.album.textContent = '';
+        setLcdText('Pick a playlist or open Spotify');
+      } else {
+        el.artist.textContent = 'Start something in any Spotify app and pick “Disc Player”,';
+        el.album.textContent = 'or tap “Play here” to resume.';
+        setLcdText('Open Spotify and pick Disc Player');
+      }
     }
     el.lcdStatus.textContent = 'NO DISC';
     updatePlayLabels(false);
@@ -218,7 +335,7 @@ function onState(s: Spotify.PlaybackState | null) {
     currentAlbumUri = t.album.uri;
     // Hidden tabs don't run animations, so never hold playback for one there.
     const animate = albumChanged && !reducedMotion && !screens.player.hidden && document.visibilityState === 'visible';
-    if (animate) holdPlayback(!s.paused);
+    if (animate && mode === 'here') holdPlayback(!s.paused);
     void onTrackChange(t, s, animate);
   }
 }
@@ -229,7 +346,7 @@ function updatePlayLabels(playing: boolean) {
   el.disc.setAttribute('aria-label', label);
   el.dmPlay.setAttribute('aria-label', label);
   if (state) el.lcdStatus.textContent = playing ? 'PLAY' : 'PAUSE';
-  if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+  if (mode === 'here' && 'mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
 }
 
 const decoded = new Map<string, HTMLImageElement>(); // keeps decoded covers alive
@@ -263,7 +380,7 @@ let hold: { wasPlaying: boolean; since: number } | null = null;
 let holdSafety = 0;
 
 function holdPlayback(wasPlaying: boolean) {
-  if (!player) return;
+  if (!ctl.ready()) return;
   if (hold) {
     hold.wasPlaying ||= wasPlaying;
     return;
@@ -271,15 +388,15 @@ function holdPlayback(wasPlaying: boolean) {
   hold = { wasPlaying, since: performance.now() };
   readingDisc = true;
   userPausedAt = performance.now();
-  void player.setVolume(0);
-  void player.pause();
+  void ctl.setVolume(0);
+  void ctl.pause();
   clearTimeout(holdSafety);
   holdSafety = window.setTimeout(() => void releaseHold(), 8000); // never get stuck silent
 }
 
 async function releaseHold(spinUp = false) {
   const h = hold;
-  if (!h || !player) return;
+  if (!h || !ctl.ready()) return;
   hold = null;
   clearTimeout(holdSafety);
   if (h.wasPlaying) {
@@ -287,11 +404,11 @@ async function releaseHold(spinUp = false) {
       sfxSpinUp();
       await new Promise((r) => setTimeout(r, 450)); // motor spins up, laser finds track 1
     }
-    await player.seek(0);
-    await player.resume();
+    await ctl.seek(0);
+    await ctl.resume();
     await new Promise((r) => setTimeout(r, 120)); // let any old buffered audio drain
   }
-  await player.setVolume(VOLUME);
+  await ctl.setVolume(VOLUME);
   readingDisc = false;
 }
 
@@ -346,7 +463,7 @@ async function swapInCdPlayer() {
 
 /** Song info + cover for the phone's media notification / lock screen. */
 function updateMediaMetadata(t: Spotify.Track, artists: string) {
-  if (!('mediaSession' in navigator)) return;
+  if (mode !== 'here' || !('mediaSession' in navigator)) return; // remote: the Spotify app shows it
   const images = [...t.album.images].sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
   navigator.mediaSession.metadata = new MediaMetadata({
     title: t.name,
@@ -535,11 +652,20 @@ function tick(now: number = performance.now()) {
 
 // ---------- Actions ----------
 async function togglePlay() {
-  if (!player) return;
-  primeKeepAlive(); // a tap is a gesture: make sure the keep-alive audio may play
-  if (!state) return bringPlaybackHere(true);
+  if (!ctl.ready()) return;
+  if (mode === 'here') primeKeepAlive(); // a tap is a gesture: make sure the keep-alive audio may play
+  if (!state) {
+    if (mode === 'here') return bringPlaybackHere(true);
+    try {
+      await remote.resume(await targetDevice());
+      pollSoon();
+    } catch {
+      toast('Open the Spotify app on this phone first, then try again.');
+    }
+    return;
+  }
   if (!state.paused) userPausedAt = performance.now();
-  await player.togglePlay();
+  await ctl.togglePlay();
 }
 
 const REASONS: Record<string, string> = {
@@ -699,8 +825,8 @@ function savedVariant(): Variant {
 
 /** Like a real CD player: past the first 3 s, "previous" restarts the song. */
 function previousLikeACdPlayer() {
-  if (state && currentPos() > 3000) void player?.seek(0);
-  else void player?.previousTrack();
+  if (state && currentPos() > 3000) void ctl.seek(0);
+  else void ctl.previous();
 }
 
 /** Tap = skip; press and hold = scan through the song (5 s every 250 ms). */
@@ -729,14 +855,14 @@ function scanController(direction: 1 | -1, onTap: () => void) {
       clearInterval(scanTimer);
       if (scanning) {
         scanning = false;
-        if (state && player) void player.seek(Math.round(target));
+        if (state && ctl.ready()) void ctl.seek(Math.round(target));
       } else if (tapped) onTap();
     },
   };
 }
 
 const scanPrev = scanController(-1, previousLikeACdPlayer);
-const scanNext = scanController(1, () => void player?.nextTrack());
+const scanNext = scanController(1, () => void ctl.next());
 
 function on3dPress(action: Action, phase: Phase) {
   if (phase === 'down' && 'vibrate' in navigator) navigator.vibrate(8);
@@ -763,7 +889,7 @@ function wireCdPlayer() {
   el.dmLike.addEventListener('click', () => void toggleLike());
   // Hidden buttons (keyboard / screen reader): a click is a tap.
   el.dmPrev.addEventListener('click', () => previousLikeACdPlayer());
-  el.dmNext.addEventListener('click', () => void player?.nextTrack());
+  el.dmNext.addEventListener('click', () => void ctl.next());
   setVariant(savedVariant());
 }
 
@@ -777,7 +903,10 @@ function toLogin(message?: string) {
 
 function wire() {
   el.btnLogin.addEventListener('click', () => void login());
-  el.btnLogout.addEventListener('click', () => toLogin());
+  el.btnLogout.addEventListener('click', () => {
+    openMenu(false);
+    toLogin();
+  });
 
   window.addEventListener('pointerdown', unlockSfx, { once: true });
   el.btnStart.addEventListener('click', async () => {
@@ -791,12 +920,15 @@ function wire() {
 
   el.disc.addEventListener('click', () => void togglePlay());
   el.btnPlay.addEventListener('click', () => void togglePlay());
-  el.btnPrev.addEventListener('click', () => void player?.previousTrack());
-  el.btnNext.addEventListener('click', () => void player?.nextTrack());
+  el.btnPrev.addEventListener('click', () => void ctl.previous());
+  el.btnNext.addEventListener('click', () => void ctl.next());
   el.btnShuffle.addEventListener('click', () => void toggleShuffle());
   el.btnRepeat.addEventListener('click', () => void cycleRepeat());
   el.btnLike.addEventListener('click', () => void toggleLike());
-  el.btnHere.addEventListener('click', () => void bringPlaybackHere(true));
+  el.btnHere.addEventListener('click', () => {
+    if (mode === 'remote') location.href = 'spotify:';
+    else void bringPlaybackHere(true);
+  });
 
   el.seek.addEventListener('input', () => {
     seeking = true;
@@ -805,7 +937,7 @@ function wire() {
     if (state) el.tElapsed.textContent = fmt(ratio * state.duration);
   });
   el.seek.addEventListener('change', async () => {
-    if (state && player) await player.seek(Math.round((Number(el.seek.value) / 1000) * state.duration));
+    if (state && ctl.ready()) await ctl.seek(Math.round((Number(el.seek.value) / 1000) * state.duration));
     seeking = false;
   });
 
@@ -817,8 +949,8 @@ function wire() {
     if (e.code === 'Space') {
       e.preventDefault();
       void togglePlay();
-    } else if (e.code === 'ArrowRight') void player?.nextTrack();
-    else if (e.code === 'ArrowLeft') void player?.previousTrack();
+    } else if (e.code === 'ArrowRight') void ctl.next();
+    else if (e.code === 'ArrowLeft') void ctl.previous();
   });
 
   document.addEventListener('visibilitychange', () => {
@@ -843,35 +975,167 @@ function wire() {
       }
     };
     const seekBy = (sec: number) => {
-      if (!state || !player) return;
-      void player.seek(Math.max(0, Math.min(state.duration - 1000, currentPos() + sec * 1000)));
+      if (!state || !ctl.ready()) return;
+      void ctl.seek(Math.max(0, Math.min(state.duration - 1000, currentPos() + sec * 1000)));
     };
     on('play', () => {
       if (!state) void bringPlaybackHere(true);
-      else void player?.resume();
+      else void ctl.resume();
     });
     on('pause', () => {
       userPausedAt = performance.now();
-      void player?.pause();
+      void ctl.pause();
     });
     on('stop', () => {
       userPausedAt = performance.now();
-      void player?.pause();
+      void ctl.pause();
     });
-    on('nexttrack', () => void player?.nextTrack());
+    on('nexttrack', () => void ctl.next());
     on('previoustrack', () => previousLikeACdPlayer());
     on('seekbackward', (d) => seekBy(-(d.seekOffset ?? 10)));
     on('seekforward', (d) => seekBy(d.seekOffset ?? 10));
     on('seekto', (d) => {
-      if (player && d.seekTime != null) void player.seek(Math.round(d.seekTime * 1000));
+      if (ctl.ready() && d.seekTime != null) void ctl.seek(Math.round(d.seekTime * 1000));
     });
   }
+}
+
+// ---------- Settings menu ----------
+function openMenu(open: boolean) {
+  el.menu.hidden = !open;
+  el.btnMenu.setAttribute('aria-expanded', String(open));
+  if (open) {
+    el.btnFullscreen.textContent = isFullscreen() ? 'Exit full screen' : 'Full screen';
+    (mode === 'here' ? el.modeHere : el.modeRemote).focus();
+  }
+}
+
+function wireMenu() {
+  el.modeHere.setAttribute('aria-checked', String(mode === 'here'));
+  el.modeRemote.setAttribute('aria-checked', String(mode === 'remote'));
+  el.modeHint.textContent =
+    mode === 'remote'
+      ? 'The Spotify app plays (keeps going in the background); Disc Player shows and controls it.'
+      : 'Plays in this browser. On phones it may stop in the background.';
+  el.modeHere.addEventListener('click', () => mode !== 'here' && setMode('here'));
+  el.modeRemote.addEventListener('click', () => mode !== 'remote' && setMode('remote'));
+
+  el.btnMenu.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openMenu(el.menu.hidden);
+  });
+  document.addEventListener('click', (e) => {
+    if (!el.menu.hidden && !el.menu.contains(e.target as Node)) openMenu(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!el.menu.hidden) openMenu(false);
+    if (!el.library.hidden) openLibrary(false);
+  });
+
+  // Keep screen on
+  el.rowWake.hidden = !wakeLockSupported();
+  el.toggleWake.checked = savedKeepOn();
+  if (el.toggleWake.checked) void setKeepOn(true);
+  el.toggleWake.addEventListener('change', () => void setKeepOn(el.toggleWake.checked));
+
+  // Full screen (not available on iPhone)
+  el.btnFullscreen.hidden = !fullscreenSupported();
+  el.btnFullscreen.addEventListener('click', () => {
+    openMenu(false);
+    void toggleFullscreen();
+  });
+}
+
+// ---------- Playlist picker ----------
+let playlists: Playlist[] | null = null;
+let playlistsAt = 0;
+
+function openLibrary(open: boolean) {
+  el.library.hidden = !open;
+  el.sheetBackdrop.hidden = !open;
+  if (open) {
+    el.btnLibraryClose.focus();
+    void loadPlaylists();
+  } else el.btnLibrary.focus();
+}
+
+async function loadPlaylists() {
+  if (playlists && performance.now() - playlistsAt < 5 * 60_000) return renderPlaylists();
+  el.libraryStatus.textContent = 'Loading…';
+  el.libraryGrid.replaceChildren();
+  try {
+    playlists = await fetchPlaylists();
+    playlistsAt = performance.now();
+    renderPlaylists();
+  } catch (err) {
+    console.warn('[playlists]', err);
+    el.libraryStatus.textContent = `Could not load your playlists (${apiErrorText(err) || 'network'}).`;
+  }
+}
+
+function renderPlaylists() {
+  const list = playlists ?? [];
+  el.libraryStatus.textContent = list.length ? '' : 'No playlists yet.';
+  el.libraryGrid.replaceChildren(
+    ...list.map((p) => {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.className = 'playlist';
+      b.type = 'button';
+      const cover = document.createElement('span');
+      cover.className = 'playlist-cover';
+      const img = (p.images ?? []).slice().sort((a, c) => (a.width ?? 999) - (c.width ?? 999)).find((i) => (i.width ?? 300) >= 200) ?? p.images?.[0];
+      if (img) cover.style.backgroundImage = `url("${img.url}")`;
+      const name = document.createElement('span');
+      name.className = 'playlist-name';
+      name.textContent = p.name;
+      const meta = document.createElement('span');
+      meta.className = 'playlist-meta';
+      const total = p.items?.total ?? p.tracks?.total;
+      meta.textContent = total != null ? `${total} songs` : (p.owner?.display_name ?? '');
+      b.append(cover, name, meta);
+      b.setAttribute('aria-label', `Play ${p.name}`);
+      b.addEventListener('click', () => void playPlaylist(p));
+      li.append(b);
+      return li;
+    }),
+  );
+}
+
+async function playPlaylist(p: Playlist) {
+  openLibrary(false);
+  if (mode === 'here') {
+    primeKeepAlive();
+    unlockSfx();
+  }
+  try {
+    const device = await targetDevice();
+    if (!device) {
+      toast(mode === 'remote' ? 'Open the Spotify app on this phone first, then pick again.' : 'The player is not ready yet.');
+      return;
+    }
+    await remote.playContext(p.uri, device);
+    toast(`Playing ${p.name}`);
+    if (mode === 'remote') pollSoon();
+  } catch (err) {
+    console.warn('[play playlist]', err);
+    toast(`Could not start ${p.name} (${apiErrorText(err) || 'network'}).`);
+  }
+}
+
+function wireLibrary() {
+  el.btnLibrary.addEventListener('click', () => openLibrary(true));
+  el.btnLibraryClose.addEventListener('click', () => openLibrary(false));
+  el.sheetBackdrop.addEventListener('click', () => openLibrary(false));
 }
 
 // ---------- Boot ----------
 async function init() {
   wire();
   wireCdPlayer();
+  wireMenu();
+  wireLibrary();
   requestAnimationFrame(tick);
 
   if (!hasClientId()) {
@@ -893,7 +1157,8 @@ async function init() {
     show('login');
     return;
   }
-  await startSdk();
+  if (mode === 'remote') startRemote();
+  else await startSdk();
 }
 
 void init();

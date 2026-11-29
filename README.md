@@ -84,7 +84,28 @@ A small service worker (`public/sw.js`) caches only the app's own files, so it o
 instantly. Spotify itself (login, API, player, covers) always uses the network. If login
 misbehaves inside the installed app on iPhone, log in once in Safari, then open the app.
 
-### Notification, lock screen and background play
+### Two ways to play (⋮ menu → *Play music on*)
+
+- **This browser:** the browser itself is a Spotify device (Web Playback SDK). This is the
+  default on computers.
+- **Spotify app:** Disc Player shows and controls whatever Spotify is playing, usually the
+  Spotify app on the same phone. The app then does the playing, so music keeps going in the
+  background and the lock screen and notification are Spotify's own. This is the default on
+  phones. Disc Player checks what's playing about every 1.5 s while it's open. *Open Spotify*
+  launches the app if nothing is playing.
+
+The choice is remembered per device.
+
+### Playlists, screen on, full screen
+
+- **Playlists** (the list button in the top bar): a grid of your playlists. Tap one to start it,
+  in this browser or in the Spotify app, depending on the mode.
+- **Keep screen on** (⋮ menu): stops the phone from dimming or locking while Disc Player is open.
+  Uses the Screen Wake Lock API and turns back on when you return to the app.
+- **Full screen** (⋮ menu): hides the status and navigation bars. Not offered on iPhone, which
+  doesn't allow it for web pages.
+
+### Notification, lock screen and background play (browser mode)
 
 The phone's media notification and lock screen show the song, artist, album and cover, with
 play/pause, previous/next, ±10 s and a draggable progress bar.

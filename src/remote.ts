@@ -1,0 +1,119 @@
+// Remote mode: Disc Player shows and controls playback on another Spotify device
+// (typically the Spotify app on the same phone) through the Web API, instead of
+// playing in the browser. The phone's own Spotify app then handles background play,
+// the lock screen and the media notification.
+import { api } from './api';
+
+export interface Device {
+  id: string;
+  name: string;
+  type: string;
+  is_active: boolean;
+}
+
+interface PlayerResponse {
+  device: Device;
+  shuffle_state: boolean;
+  repeat_state: 'off' | 'context' | 'track';
+  timestamp: number;
+  context: { uri: string; type: string } | null;
+  progress_ms: number | null;
+  is_playing: boolean;
+  currently_playing_type: string;
+  actions?: { disallows?: Record<string, boolean> };
+  item: {
+    uri: string;
+    id: string;
+    name: string;
+    duration_ms: number;
+    type: string;
+    artists: { name: string; uri: string }[];
+    album: { uri: string; name: string; images: { url: string; width: number | null; height: number | null }[] };
+    linked_from?: { uri: string; id: string };
+  } | null;
+}
+
+const reasons = (disallowed?: boolean) => (disallowed ? ['context_disallow'] : undefined);
+
+/** What is playing on the user's active device, shaped like a Web Playback SDK state. */
+export async function fetchRemoteState(): Promise<{ state: Spotify.PlaybackState | null; device: Device | null }> {
+  const r = await api<PlayerResponse>('/me/player');
+  if (!r || !r.item || r.currently_playing_type !== 'track') return { state: null, device: r?.device ?? null };
+  const it = r.item;
+  const d = r.actions?.disallows ?? {};
+  const state = {
+    context: { uri: r.context?.uri ?? null, metadata: {} },
+    disallows: {},
+    duration: it.duration_ms,
+    paused: !r.is_playing,
+    position: r.progress_ms ?? 0,
+    repeat_mode: r.repeat_state === 'track' ? 2 : r.repeat_state === 'context' ? 1 : 0,
+    shuffle: r.shuffle_state,
+    timestamp: r.timestamp,
+    restrictions: {
+      disallow_toggling_shuffle_reasons: reasons(d.toggling_shuffle),
+      disallow_toggling_repeat_context_reasons: reasons(d.toggling_repeat_context),
+      disallow_toggling_repeat_track_reasons: reasons(d.toggling_repeat_track),
+    },
+    track_window: {
+      current_track: {
+        uri: it.uri,
+        id: it.id,
+        type: 'track',
+        media_type: 'audio',
+        name: it.name,
+        is_playable: true,
+        duration_ms: it.duration_ms,
+        artists: it.artists.map((a) => ({ name: a.name, uri: a.uri, url: '' })),
+        album: { uri: it.album.uri, name: it.album.name, images: it.album.images.map((i) => ({ url: i.url, width: i.width ?? undefined, height: i.height ?? undefined })) },
+        linked_from: { uri: it.linked_from?.uri ?? null, id: it.linked_from?.id ?? null },
+        uid: '',
+        track_type: 'audio',
+      },
+      previous_tracks: [],
+      next_tracks: [],
+    },
+  } as unknown as Spotify.PlaybackState;
+  return { state, device: r.device };
+}
+
+export async function listDevices(): Promise<Device[]> {
+  const r = await api<{ devices: Device[] }>('/me/player/devices');
+  return r?.devices ?? [];
+}
+
+const q = (o: Record<string, string | undefined>) =>
+  new URLSearchParams(Object.entries(o).filter((e): e is [string, string] => !!e[1])).toString();
+
+export const remote = {
+  pause: () => api('/me/player/pause', { method: 'PUT' }),
+  resume: (deviceId?: string) => api(`/me/player/play?${q({ device_id: deviceId })}`, { method: 'PUT' }),
+  next: () => api('/me/player/next', { method: 'POST' }),
+  previous: () => api('/me/player/previous', { method: 'POST' }),
+  seek: (ms: number) => api(`/me/player/seek?${q({ position_ms: String(Math.max(0, Math.round(ms))) })}`, { method: 'PUT' }),
+  /** Start a playlist/album on a device. */
+  playContext: (contextUri: string, deviceId?: string) =>
+    api(`/me/player/play?${q({ device_id: deviceId })}`, { method: 'PUT', body: JSON.stringify({ context_uri: contextUri }) }),
+};
+
+export interface Playlist {
+  id: string;
+  name: string;
+  uri: string;
+  images: { url: string; width: number | null; height: number | null }[] | null;
+  owner?: { display_name?: string };
+  tracks?: { total: number };
+  items?: { total: number };
+}
+
+/** The user's playlists (own and followed), up to 200. */
+export async function fetchPlaylists(): Promise<Playlist[]> {
+  const out: Playlist[] = [];
+  for (let offset = 0; offset < 200; offset += 50) {
+    const page = await api<{ items: Playlist[]; next: string | null }>(`/me/playlists?limit=50&offset=${offset}`);
+    if (!page) break;
+    out.push(...page.items.filter(Boolean));
+    if (!page.next) break;
+  }
+  return out;
+}

@@ -385,6 +385,8 @@ button { font: inherit; color: inherit; }
   box-shadow: 0 0 0 #1b1d21, 0 2px 3px rgba(0,0,0,0.35), inset 0 2px 3px rgba(0,0,0,0.45);
 }
 .dm-btn[aria-pressed='true'] { color: var(--accent); }
+.dm-btn .i-heart { fill: none; }
+.dm-btn[aria-pressed='true'] .i-heart { fill: currentColor; }
 .dm-btn.small { --b: clamp(40px, calc(var(--dm) * 0.11), 54px); border-radius: 50%; }
 .dm-btn.play {
   width: clamp(58px, calc(var(--dm) * 0.17), 84px); height: calc(var(--b) + 6px); border-radius: 16px;

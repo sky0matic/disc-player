@@ -52,11 +52,12 @@ export const spotify = {
   setRepeat: (mode: 'off' | 'context' | 'track', deviceId: string) =>
     api(`/me/player/repeat?${q({ state: mode, device_id: deviceId })}`, { method: 'PUT' }),
 
-  // Library endpoints as of the February 2026 Web API changes (URIs, not IDs).
-  isSaved: async (uri: string) => {
-    const r = await api<boolean[]>(`/me/library/contains?${q({ uris: uri })}`);
-    return Array.isArray(r) ? r[0] === true : false;
+  // Library endpoints from the February 2026 Web API changes: Spotify URIs passed as a
+  // comma-separated `uris` query parameter (not a JSON body).
+  savedStatus: async (uris: string[]) => {
+    const r = await api<boolean[]>(`/me/library/contains?${q({ uris: uris.join(',') })}`);
+    return Array.isArray(r) ? r : uris.map(() => false);
   },
-  save: (uri: string) => api('/me/library', { method: 'PUT', body: JSON.stringify({ uris: [uri] }) }),
-  unsave: (uri: string) => api('/me/library', { method: 'DELETE', body: JSON.stringify({ uris: [uri] }) }),
+  save: (uri: string) => api(`/me/library?${q({ uris: uri })}`, { method: 'PUT' }),
+  unsave: (uris: string[]) => api(`/me/library?${q({ uris: uris.join(',') })}`, { method: 'DELETE' }),
 };

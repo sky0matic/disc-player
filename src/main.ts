@@ -1,6 +1,6 @@
 import './style.css';
 import { getAccessToken, handleRedirect, hasClientId, isLoggedIn, login, logout } from './auth';
-import { spotify } from './api';
+import { ApiError, spotify } from './api';
 import { extractPalette } from './color';
 
 // ---------- DOM ----------
@@ -83,6 +83,9 @@ let state: Spotify.PlaybackState | null = null;
 let stateAt = 0; // performance.now() when `state` arrived
 let currentUri = '';
 let liked = false;
+// A song can be "relinked" (same song, different regional copy). Liked Songs may hold
+// either URI, so check both and save the original.
+let libraryUris: string[] = [];
 let seeking = false;
 let bgLayer = 0;
 
@@ -246,12 +249,26 @@ async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState) {
     });
   }
 
+  const original = t.linked_from?.uri;
+  libraryUris = original && original !== t.uri ? [original, t.uri] : [t.uri];
   setLiked(false);
-  try {
-    const saved = await spotify.isSaved(t.uri);
-    if (currentUri === t.uri) setLiked(saved);
-  } catch (err) {
-    console.warn('[like] could not check library', err);
+  await refreshLiked();
+}
+
+/** Ask Spotify whether the current song is in Liked Songs (one retry). */
+async function refreshLiked() {
+  const uri = currentUri;
+  const uris = libraryUris;
+  if (!uri) return;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const status = await spotify.savedStatus(uris);
+      if (currentUri === uri) setLiked(status.some(Boolean));
+      return;
+    } catch (err) {
+      console.warn('[like] could not check library', err);
+      await new Promise((r) => setTimeout(r, 800));
+    }
   }
 }
 
@@ -343,15 +360,17 @@ async function toggleShuffle() {
 async function toggleLike() {
   if (!currentUri) return;
   const uri = currentUri;
+  const uris = libraryUris;
   const want = !liked;
   setLiked(want); // optimistic
   try {
-    await (want ? spotify.save(uri) : spotify.unsave(uri));
+    await (want ? spotify.save(uris[0]) : spotify.unsave(uris));
     toast(want ? 'Added to Liked Songs' : 'Removed from Liked Songs');
   } catch (err) {
-    console.warn(err);
+    console.warn('[like] update failed', err);
     if (currentUri === uri) setLiked(!want);
-    toast('Could not update Liked Songs.');
+    const status = err instanceof ApiError ? ` (error ${err.status})` : '';
+    toast(`Could not update Liked Songs${status}.`);
   }
 }
 
@@ -493,6 +512,10 @@ function wire() {
       void togglePlay();
     } else if (e.code === 'ArrowRight') void player?.nextTrack();
     else if (e.code === 'ArrowLeft') void player?.previousTrack();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void refreshLiked();
   });
 
   if ('mediaSession' in navigator) {

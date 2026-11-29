@@ -73,7 +73,9 @@ src/
   enough for white text; the accent is brightened so it stays readable on the background.
   Both fade over about 0.9 s when the song changes.
 - **Liked Songs** uses the `/me/library` endpoints that replaced `/me/tracks` in Spotify's
-  February 2026 API changes.
+  February 2026 API changes. Songs go in a comma-separated `uris` query parameter. Relinked
+  songs (regional copies) are checked under both URIs, and the heart refreshes when you come
+  back to the tab.
 
 ## Troubleshooting
 

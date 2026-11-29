@@ -119,16 +119,24 @@ button { font: inherit; color: inherit; }
   box-shadow: 0 28px 70px rgba(0,0,0,0.6);
 }
 .disc > span, .dm-cd > span { position: absolute; border-radius: 50%; pointer-events: none; }
-.disc-art {
+.disc-spin {
   inset: 0;
-  background: linear-gradient(160deg, #ff8a4c, #d6336c 52%, #3b1e6e);
-  background-size: cover; background-position: center;
   will-change: transform; /* spun by a Web Animation (main.ts): runs on the compositor */
   /* Real CD proportions (120 mm disc): print stops at the 46 mm silver band and
      ~1 mm before the edge. Percentages are of the radius (closest-side). */
   -webkit-mask: radial-gradient(circle closest-side, transparent 27.6%, #000 27.9%, #000 98.4%, transparent 98.7%);
   mask: radial-gradient(circle closest-side, transparent 27.6%, #000 27.9%, #000 98.4%, transparent 98.7%);
 }
+/* Two cover layers: the next cover is painted on the hidden one ahead of time, then
+   they cross-fade, so the spinning disc never has to be redrawn mid-turn. */
+.disc-art {
+  position: absolute; inset: 0; border-radius: 50%;
+  background: linear-gradient(160deg, #ff8a4c, #d6336c 52%, #3b1e6e);
+  background-size: cover; background-position: center;
+  will-change: opacity;
+  transition: opacity 0.3s ease;
+}
+.disc-art.standby { opacity: 0.001; } /* not 0: keeps it painted and ready */
 .disc-sheen {
   inset: 0;
   background: conic-gradient(from 0deg,

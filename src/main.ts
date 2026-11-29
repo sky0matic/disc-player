@@ -43,7 +43,8 @@ const el = {
   deviceBtn: $<HTMLButtonElement>('device-label'),
   context: $('context-label'),
   disc: $<HTMLButtonElement>('disc'),
-  discArts: [...document.querySelectorAll<HTMLElement>('.disc-art')],
+  discSpin: $('disc-spin'),
+  discArts: [...document.querySelectorAll<HTMLElement>('#disc-spin .disc-art')],
   title: $('title'),
   artist: $('artist'),
   album: $('album'),
@@ -406,10 +407,23 @@ async function preload(url: string) {
 }
 
 let discArtUrl = '';
+let artFront = 0; // which of the two cover layers is showing
 function setDiscArt(url: string) {
+  if (url === discArtUrl) return;
   discArtUrl = url;
-  for (const art of el.discArts) art.style.backgroundImage = `url("${url}")`;
   void cd3d?.setArt(url);
+  const back = el.discArts[artFront ^ 1];
+  const front = el.discArts[artFront];
+  back.style.backgroundImage = `url("${url}")`;
+  // Let the browser paint the hidden layer first (two frames), then cross-fade.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      if (discArtUrl !== url) return;
+      back.classList.remove('standby');
+      front.classList.add('standby');
+      artFront ^= 1;
+    }),
+  );
 }
 
 let swapping = false;
@@ -626,7 +640,7 @@ let spinAnims: Animation[] = [];
 
 function spinAnimations(): Animation[] {
   if (spinAnims.length === 0) {
-    spinAnims = el.discArts.map((art) => {
+    spinAnims = [el.discSpin].map((art) => {
       const a = art.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], {
         duration: TURN_MS,
         iterations: Infinity,

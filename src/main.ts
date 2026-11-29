@@ -4,6 +4,7 @@ import { ApiError, apiErrorText, spotify } from './api';
 import { extractPalette } from './color';
 import type { Action, CdPlayer3D, LcdState, Phase } from './cdplayer3d';
 import { sfxSpinUp, unlockSfx } from './sfx';
+import { keepAlive, primeKeepAlive } from './media';
 
 // ---------- DOM ----------
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -169,6 +170,8 @@ function setAway(away: boolean) {
 function onState(s: Spotify.PlaybackState | null) {
   if (s?.paused && (!state || !state.paused)) pausedAt = performance.now();
   state = s;
+  keepAlive(!!s && !s.paused);
+  updatePositionState(s);
   stateAt = performance.now();
 
   if (!s) {
@@ -334,6 +337,33 @@ async function swapInCdPlayer() {
   await cd3d.swapDisc(() => setDiscArt(pendingArt));
 }
 
+/** Song info + cover for the phone's media notification / lock screen. */
+function updateMediaMetadata(t: Spotify.Track, artists: string) {
+  if (!('mediaSession' in navigator)) return;
+  const images = [...t.album.images].sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: t.name,
+    artist: artists,
+    album: t.album.name,
+    artwork: images.map((i) => ({ src: i.url, sizes: `${i.width ?? 300}x${i.height ?? 300}`, type: 'image/jpeg' })),
+  });
+}
+
+/** Keep the notification's progress bar in step with the song. */
+function updatePositionState(s: Spotify.PlaybackState | null) {
+  if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
+  try {
+    if (!s || !s.duration) return navigator.mediaSession.setPositionState();
+    navigator.mediaSession.setPositionState({
+      duration: s.duration / 1000,
+      playbackRate: 1,
+      position: Math.min(s.duration, Math.max(0, s.position)) / 1000,
+    });
+  } catch {
+    /* some browsers reject odd values; not worth surfacing */
+  }
+}
+
 async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState, animate: boolean) {
   currentUri = t.uri;
   const artists = t.artists.map((a) => a.name).join(', ');
@@ -344,6 +374,7 @@ async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState, animate
   el.context.textContent = s.context?.metadata?.name ? `Playing from ${s.context.metadata.name}` : 'Now playing';
   document.title = `${t.name} · ${artists}`;
   setLcdText(`${t.name} · ${artists} · ${t.album.name}`);
+  updateMediaMetadata(t, artists);
 
   const images = [...t.album.images].sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
   const large = images[0]?.url;
@@ -379,14 +410,6 @@ async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState, animate
     document.documentElement.style.setProperty('--accent', palette.accent);
   }
 
-  if ('mediaSession' in navigator) {
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: t.name,
-      artist: artists,
-      album: t.album.name,
-      artwork: images.map((i) => ({ src: i.url, sizes: `${i.width ?? 300}x${i.height ?? 300}`, type: 'image/jpeg' })),
-    });
-  }
 
   const original = t.linked_from?.uri;
   libraryUris = original && original !== t.uri ? [original, t.uri] : [t.uri];
@@ -506,6 +529,7 @@ function tick(now: number = performance.now()) {
 // ---------- Actions ----------
 async function togglePlay() {
   if (!player) return;
+  primeKeepAlive(); // a tap is a gesture: make sure the keep-alive audio may play
   if (!state) return bringPlaybackHere(true);
   if (!state.paused) userPausedAt = performance.now();
   await player.togglePlay();
@@ -751,6 +775,7 @@ function wire() {
   window.addEventListener('pointerdown', unlockSfx, { once: true });
   el.btnStart.addEventListener('click', async () => {
     unlockSfx();
+    primeKeepAlive();
     if (!player) return;
     await player.activateElement(); // unlocks audio on browsers that need a user gesture
     show('player');
@@ -802,10 +827,37 @@ function wire() {
   });
 
   if ('mediaSession' in navigator) {
-    navigator.mediaSession.setActionHandler('play', () => void player?.resume());
-    navigator.mediaSession.setActionHandler('pause', () => void player?.pause());
-    navigator.mediaSession.setActionHandler('nexttrack', () => void player?.nextTrack());
-    navigator.mediaSession.setActionHandler('previoustrack', () => void player?.previousTrack());
+    const ms = navigator.mediaSession;
+    const on = (action: MediaSessionAction, fn: MediaSessionActionHandler) => {
+      try {
+        ms.setActionHandler(action, fn);
+      } catch {
+        /* action not supported by this browser */
+      }
+    };
+    const seekBy = (sec: number) => {
+      if (!state || !player) return;
+      void player.seek(Math.max(0, Math.min(state.duration - 1000, currentPos() + sec * 1000)));
+    };
+    on('play', () => {
+      if (!state) void bringPlaybackHere(true);
+      else void player?.resume();
+    });
+    on('pause', () => {
+      userPausedAt = performance.now();
+      void player?.pause();
+    });
+    on('stop', () => {
+      userPausedAt = performance.now();
+      void player?.pause();
+    });
+    on('nexttrack', () => void player?.nextTrack());
+    on('previoustrack', () => previousLikeACdPlayer());
+    on('seekbackward', (d) => seekBy(-(d.seekOffset ?? 10)));
+    on('seekforward', (d) => seekBy(d.seekOffset ?? 10));
+    on('seekto', (d) => {
+      if (player && d.seekTime != null) void player.seek(Math.round(d.seekTime * 1000));
+    });
   }
 }
 

@@ -84,6 +84,17 @@ A small service worker (`public/sw.js`) caches only the app's own files, so it o
 instantly. Spotify itself (login, API, player, covers) always uses the network. If login
 misbehaves inside the installed app on iPhone, log in once in Safari, then open the app.
 
+### Notification, lock screen and background play
+
+The phone's media notification and lock screen show the song, artist, album and cover, with
+play/pause, previous/next, ±10 s and a draggable progress bar.
+
+Spotify's player plays inside its own hidden frame, so on its own the phone attaches the
+notification to that frame and may freeze the app in the background. The app therefore plays a
+silent, looping audio track (`src/media.ts`) that starts and stops with the music. That way the
+app owns the notification and counts as "playing audio", which keeps it alive when you switch
+away. iPhones are stricter and may still pause web audio in the background.
+
 ## How it works
 
 ```

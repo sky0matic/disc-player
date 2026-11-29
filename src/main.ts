@@ -206,7 +206,8 @@ function onState(s: Spotify.PlaybackState | null) {
   if (t && t.uri !== currentUri) {
     const albumChanged = currentAlbumUri !== '' && t.album.uri !== currentAlbumUri;
     currentAlbumUri = t.album.uri;
-    const animate = albumChanged && !reducedMotion && !screens.player.hidden;
+    // Hidden tabs don't run animations, so never hold playback for one there.
+    const animate = albumChanged && !reducedMotion && !screens.player.hidden && document.visibilityState === 'visible';
     if (animate) holdPlayback(!s.paused);
     void onTrackChange(t, s, animate);
   }
@@ -288,7 +289,7 @@ async function releaseHold(spinUp = false) {
 async function changeDisc(url: string, animate: boolean) {
   pendingArt = url;
   if (swapping) return; // the running swap picks up pendingArt and releases the hold
-  if (!animate || reducedMotion || screens.player.hidden) {
+  if (!animate || reducedMotion || screens.player.hidden || document.visibilityState !== 'visible') {
     setDiscArt(url);
     await releaseHold();
     return;
@@ -789,7 +790,15 @@ function wire() {
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') void refreshLiked();
+    if (document.visibilityState === 'visible') {
+      void refreshLiked();
+      return;
+    }
+    // Leaving the page: finish any disc change right now and let the music play,
+    // because animations (and the timers waiting on them) stop in hidden tabs.
+    cd3d?.finishTweens();
+    el.disc.getAnimations().forEach((a) => a.finish());
+    void releaseHold();
   });
 
   if ('mediaSession' in navigator) {

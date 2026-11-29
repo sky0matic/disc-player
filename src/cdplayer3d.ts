@@ -162,6 +162,15 @@ export class CdPlayer3D {
     this.renderer.domElement.remove();
   }
 
+  /** Jump every running animation to its end (used when the page is hidden). */
+  finishTweens() {
+    const pending = this.tweens.splice(0);
+    for (const tw of pending) {
+      tw.fn(1);
+      tw.done();
+    }
+  }
+
   /** Spin angle of the CD in radians (driven by the app so both views match). */
   setAngle(rad: number) {
     this.cdGroup.rotation.y = -rad;
@@ -659,7 +668,7 @@ export class CdPlayer3D {
 
   private tween(dur: number, fn: (t: number) => void) {
     return new Promise<void>((done) => {
-      if (!this.running) {
+      if (!this.running || document.visibilityState !== 'visible') {
         fn(1);
         return done();
       }

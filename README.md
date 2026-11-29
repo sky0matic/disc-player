@@ -56,7 +56,7 @@ src/
   style.css  the CD, the spin animation, the blurred background, responsive layout
 ```
 
-- **Spinning:** a CSS animation on the cover. It is paused or running depending on the SDK's `paused` flag.
+- **Spinning:** 33⅓ RPM, rotated from a `requestAnimationFrame` loop. The disc takes about 0.7 s to spin up when you press play and coasts to a stop over about 1.4 s when you pause. Tweak `RPM`, `SPIN_UP_MS` and `SPIN_DOWN_MS` in `main.ts`.
 - **Colours:** the 64 px cover is drawn on a canvas, its pixels are grouped by hue and
   lightness, and the most dominant saturated colour wins. The background colour is kept dark
   enough for white text; the accent is brightened so it stays readable on the background.

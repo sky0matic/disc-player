@@ -230,9 +230,33 @@ function setLiked(v: boolean) {
   el.btnLike.setAttribute('aria-label', v ? 'Remove from Liked Songs' : 'Save to Liked Songs');
 }
 
+// Disc rotation: 33⅓ RPM, with a short spin-up on play and a longer coast-down on pause.
+const RPM = 100 / 3;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const TOP_SPEED = ((RPM * 360) / 60_000) * (reducedMotion ? 0.25 : 1); // degrees per ms
+const SPIN_UP_MS = 700;
+const SPIN_DOWN_MS = 1400;
+let angle = 0;
+let speed = 0;
+let lastFrame = performance.now();
+
+function spinDisc(now: number) {
+  const dt = Math.min(100, now - lastFrame); // clamp after the tab was in the background
+  lastFrame = now;
+  const playing = state !== null && !state.paused;
+  const target = playing ? TOP_SPEED : 0;
+  const tau = playing ? SPIN_UP_MS / 3 : SPIN_DOWN_MS / 3; // ~95% of the way in SPIN_*_MS
+  speed += (target - speed) * (1 - Math.exp(-dt / tau));
+  if (!playing && speed < TOP_SPEED * 0.002) speed = 0;
+  if (speed === 0) return;
+  angle = (angle + speed * dt) % 360;
+  el.discArt.style.transform = `rotate(${angle.toFixed(2)}deg)`;
+}
+
 // Smooth progress between SDK events.
 let lastSecond = -1;
-function tick() {
+function tick(now: number = performance.now()) {
+  spinDisc(now);
   if (state && !seeking && state.duration > 0) {
     const pos = Math.min(state.duration, state.paused ? state.position : state.position + (performance.now() - stateAt));
     const ratio = pos / state.duration;

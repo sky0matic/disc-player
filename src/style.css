@@ -4,7 +4,6 @@
   --text: #f4f1ea;
   --muted: rgba(244, 241, 234, 0.72);
   --disc: min(78vw, 46vh, 440px);
-  --spin: 1.1s;
   color-scheme: dark;
 }
 
@@ -122,10 +121,8 @@ button { font: inherit; color: inherit; }
   background: linear-gradient(160deg, #ff8a4c, #d6336c 52%, #3b1e6e);
   background-size: cover; background-position: center;
   box-shadow: inset 0 0 0 3px rgba(255,255,255,0.18);
-  animation: spin var(--spin) linear infinite;
-  animation-play-state: paused;
+  will-change: transform; /* rotated from main.ts so it can spin up / coast down */
 }
-.playing .disc-art { animation-play-state: running; }
 .disc-sheen {
   inset: 0;
   background: conic-gradient(from 0deg,
@@ -139,7 +136,7 @@ button { font: inherit; color: inherit; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .disc-art, .hero-disc { animation-duration: 12s; }
+  .hero-disc { animation-duration: 12s; }
 }
 
 /* Meta */

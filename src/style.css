@@ -118,7 +118,7 @@ button { font: inherit; color: inherit; }
   border: 0; padding: 0; border-radius: 50%; background: none; cursor: pointer;
   box-shadow: 0 28px 70px rgba(0,0,0,0.6);
 }
-.disc > span, .dm-cd > span { position: absolute; border-radius: 50%; pointer-events: none; }
+.disc > span { position: absolute; border-radius: 50%; pointer-events: none; }
 .disc-spin {
   inset: 0;
   will-change: transform; /* spun by a Web Animation (main.ts): runs on the compositor */
@@ -271,26 +271,7 @@ button { font: inherit; color: inherit; }
   .artist { font-size: 19px; }
 }
 
-/* ======================================================================
-   CD player variant: the player is drawn in 3D into .dm3d (src/cdplayer3d.ts).
-   ====================================================================== */
-.view-btn { color: var(--muted); }
 .topbar-actions { display: flex; align-items: center; gap: 4px; }
-
-.discman { display: none; }
-.variant-discman .disc-wrap,
-.variant-discman .meta,
-.variant-discman .progress,
-.variant-discman .controls { display: none; }
-.variant-discman .discman { flex: 1; min-height: 0; display: flex; position: relative; margin: 0 -16px; }
-.dm3d { position: relative; flex: 1; min-width: 0; min-height: 0; }
-.dm3d canvas { display: block; position: absolute; inset: 0; }
-.dm3d-msg { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--muted); padding: 24px; }
-.sr-only:focus-within { outline: none; }
-
-@media (min-width: 900px) and (min-aspect-ratio: 4/3) {
-  .screen-player.variant-discman { display: flex; flex-direction: column; max-width: 1000px; }
-}
 
 /* Long song titles scroll through now and then (see main.ts) */
 .title { text-overflow: clip; }
@@ -384,3 +365,35 @@ button { font: inherit; color: inherit; }
 .device-row .device-sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .device-row[aria-current='true'] { color: var(--accent); }
 .device-row[aria-current='true'] .device-sub { color: var(--accent); opacity: 0.85; }
+
+/* ======================================================================
+   OBS overlay (?overlay): only the spinning CD, transparent background,
+   sized to the browser source. Fades out when nothing is playing.
+   ====================================================================== */
+html.overlay, html.overlay body { background: transparent !important; }
+html.overlay { --disc: calc(min(100vw, 100vh) * 0.9); }
+html.overlay.no-shadow { --disc: min(100vw, 100vh); }
+html.overlay .bg,
+html.overlay .topbar,
+html.overlay .meta,
+html.overlay .progress,
+html.overlay .controls,
+html.overlay .footer,
+html.overlay .toast,
+html.overlay .menu,
+html.overlay .sheet,
+html.overlay .sheet-backdrop { display: none !important; }
+html.overlay .app, html.overlay .screen { height: 100vh; }
+html.overlay .screen-player {
+  display: grid !important; grid-template-columns: 1fr !important; grid-template-rows: 1fr !important;
+  place-items: center; max-width: none; padding: 0; margin: 0;
+}
+html.overlay .disc-wrap { padding: 0; width: 100vw; height: 100vh; grid-column: auto; grid-row: auto; }
+html.overlay .disc { cursor: default; pointer-events: none; transition: opacity 0.8s ease; }
+html.overlay.no-shadow .disc { filter: none; }
+html.overlay .screen-player.idle .disc { opacity: 0; }
+/* login inside OBS (right-click the source → Interact) */
+html.overlay .screen-center { padding: 12px; gap: 10px; }
+html.overlay .screen-center h1 { font-size: 20px; }
+html.overlay .hero-disc { width: 80px; height: 80px; }
+html.overlay #screen-login, html.overlay #screen-start { background: rgba(14, 13, 18, 0.88); border-radius: 16px; }

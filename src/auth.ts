@@ -19,6 +19,7 @@ const SCOPES = [
 ];
 
 const TOKEN_KEY = 'disc.tokens';
+const RETURN_KEY = 'disc.returnTo'; // the page's query (e.g. ?overlay) to restore after login
 const VERIFIER_KEY = 'disc.verifier';
 
 interface Tokens {
@@ -61,6 +62,7 @@ export async function login(): Promise<void> {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(64)));
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   localStorage.setItem(VERIFIER_KEY, verifier);
+  localStorage.setItem(RETURN_KEY, location.search);
 
   const params = new URLSearchParams({
     response_type: 'code',
@@ -92,7 +94,9 @@ async function tokenRequest(body: Record<string, string>) {
 export async function handleRedirect(): Promise<string | null> {
   const params = new URLSearchParams(location.search);
   if (!params.has('code') && !params.has('error')) return null;
-  history.replaceState(null, '', BASE);
+  const back = localStorage.getItem(RETURN_KEY) ?? '';
+  localStorage.removeItem(RETURN_KEY);
+  history.replaceState(null, '', BASE + (back.startsWith('?') ? back : ''));
 
   const error = params.get('error');
   if (error) return error === 'access_denied' ? 'Spotify access was declined.' : `Spotify said: ${error}`;

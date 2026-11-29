@@ -2,8 +2,6 @@ import './style.css';
 import { getAccessToken, handleRedirect, hasClientId, isLoggedIn, login, logout } from './auth';
 import { ApiError, apiErrorText, spotify } from './api';
 import { extractPalette } from './color';
-import type { Action, CdPlayer3D, LcdState, Phase } from './cdplayer3d';
-import { sfxSpinUp, unlockSfx } from './sfx';
 import { keepAlive, primeKeepAlive, reclaimMediaSession } from './media';
 import { type Device, type Playlist, fetchPlaylists, fetchRemoteState, listDevices, remote } from './remote';
 import { fullscreenSupported, isFullscreen, savedKeepOn, setKeepOn, toggleFullscreen, wakeLockSupported } from './screen';
@@ -62,26 +60,8 @@ const el = {
   btnHere: $<HTMLButtonElement>('btn-here'),
   toast: $('toast'),
   bgArt: [...document.querySelectorAll<HTMLElement>('.bg-art')],
-  // CD player variant
-  btnView: $<HTMLButtonElement>('btn-view'),
-  dm3d: $('dm3d'),
-  lcdStatus: $('lcd-status'),
-  lcdText: $('lcd-text'),
-  lcdTime: $('lcd-time'),
-  lcdShuf: $('lcd-shuf'),
-  lcdRep: $('lcd-rep'),
-  lcdLike: $('lcd-like'),
-  dmShuffle: $<HTMLButtonElement>('dm-shuffle'),
-  dmPrev: $<HTMLButtonElement>('dm-prev'),
-  dmPlay: $<HTMLButtonElement>('dm-play'),
-  dmNext: $<HTMLButtonElement>('dm-next'),
-  dmRepeat: $<HTMLButtonElement>('dm-repeat'),
-  dmLike: $<HTMLButtonElement>('dm-like'),
 };
 
-function setLcdText(text: string) {
-  el.lcdText.textContent = text;
-}
 
 function show(name: keyof typeof screens) {
   for (const [k, s] of Object.entries(screens)) s.hidden = k !== name;
@@ -89,6 +69,7 @@ function show(name: keyof typeof screens) {
 
 let toastTimer = 0;
 function toast(msg: string) {
+  if (overlay) return;
   el.toast.textContent = msg;
   el.toast.classList.add('show');
   clearTimeout(toastTimer);
@@ -132,7 +113,15 @@ function savedMode(): Mode {
   }
   return isPhone() ? 'remote' : 'here';
 }
-const mode: Mode = savedMode();
+let mode: Mode = savedMode();
+
+// OBS overlay (?overlay): only the spinning CD on a transparent page, sized to the
+// window. It never plays audio; it shows what's playing on the account (remote mode).
+const overlayParam = () => {
+  const q = new URLSearchParams(location.search);
+  return q.has('overlay') || q.get('view') === 'overlay' || q.get('mode') === 'overlay';
+};
+let overlay = false;
 let remoteDevice: Device | null = null;
 
 /** Every playback command goes through here, whichever mode is on. */
@@ -335,6 +324,7 @@ function onState(s: Spotify.PlaybackState | null) {
   }
   stateAt = performance.now();
 
+  screens.player.classList.toggle('idle', !s);
   if (!s) {
     screens.player.classList.remove('playing');
     setAway(true);
@@ -343,14 +333,11 @@ function onState(s: Spotify.PlaybackState | null) {
       if (mode === 'remote') {
         el.artist.textContent = 'Pick a playlist, or start something in the Spotify app.';
         el.album.textContent = '';
-        setLcdText('Pick a playlist or open Spotify');
       } else {
         el.artist.textContent = 'Start something in any Spotify app and pick “Disc Player”,';
         el.album.textContent = 'or tap “Play here” to resume.';
-        setLcdText('Open Spotify and pick Disc Player');
       }
     }
-    el.lcdStatus.textContent = 'NO DISC';
     updatePlayLabels(false);
     return;
   }
@@ -364,12 +351,6 @@ function onState(s: Spotify.PlaybackState | null) {
   el.btnRepeat.setAttribute('aria-pressed', String(s.repeat_mode !== 0));
   el.btnRepeat.dataset.mode = REPEAT_MODES[s.repeat_mode];
   el.btnRepeat.setAttribute('aria-label', REPEAT_LABELS[s.repeat_mode]);
-  el.dmShuffle.setAttribute('aria-pressed', String(s.shuffle));
-  el.dmRepeat.setAttribute('aria-pressed', String(s.repeat_mode !== 0));
-  el.dmRepeat.setAttribute('aria-label', REPEAT_LABELS[s.repeat_mode]);
-  el.lcdShuf.classList.toggle('on', s.shuffle);
-  el.lcdRep.classList.toggle('on', s.repeat_mode !== 0);
-  el.lcdRep.textContent = s.repeat_mode === 2 ? 'REP1' : 'REP';
   el.tDuration.textContent = fmt(s.duration);
 
   const t = s.track_window.current_track;
@@ -387,8 +368,6 @@ function updatePlayLabels(playing: boolean) {
   const label = playing ? 'Pause' : 'Play';
   el.btnPlay.setAttribute('aria-label', label);
   el.disc.setAttribute('aria-label', label);
-  el.dmPlay.setAttribute('aria-label', label);
-  if (state) el.lcdStatus.textContent = playing ? 'PLAY' : 'PAUSE';
   if (mode === 'here' && 'mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
 }
 
@@ -411,7 +390,6 @@ let artFront = 0; // which of the two cover layers is showing
 function setDiscArt(url: string) {
   if (url === discArtUrl) return;
   discArtUrl = url;
-  void cd3d?.setArt(url);
   const back = el.discArts[artFront ^ 1];
   const front = el.discArts[artFront];
   back.style.backgroundImage = `url("${url}")`;
@@ -427,7 +405,6 @@ function setDiscArt(url: string) {
 }
 
 let swapping = false;
-let readingDisc = false; // LCD shows READING while the disc is changed
 let pendingArt = '';
 
 // While a disc is being changed the new song must not be heard: mute + pause the
@@ -442,7 +419,6 @@ function holdPlayback(wasPlaying: boolean) {
     return;
   }
   hold = { wasPlaying, since: performance.now() };
-  readingDisc = true;
   userPausedAt = performance.now();
   void ctl.setVolume(0);
   void ctl.pause();
@@ -450,22 +426,17 @@ function holdPlayback(wasPlaying: boolean) {
   holdSafety = window.setTimeout(() => void releaseHold(), 8000); // never get stuck silent
 }
 
-async function releaseHold(spinUp = false) {
+async function releaseHold() {
   const h = hold;
   if (!h || !ctl.ready()) return;
   hold = null;
   clearTimeout(holdSafety);
   if (h.wasPlaying) {
-    if (spinUp) {
-      sfxSpinUp();
-      await new Promise((r) => setTimeout(r, 450)); // motor spins up, laser finds track 1
-    }
     await ctl.seek(0);
     await ctl.resume();
     await new Promise((r) => setTimeout(r, 120)); // let any old buffered audio drain
   }
   await ctl.setVolume(VOLUME);
-  readingDisc = false;
 }
 
 /** Put a new album on the disc; with a little disc-change animation when the album changed. */
@@ -478,15 +449,13 @@ async function changeDisc(url: string, animate: boolean) {
     return;
   }
   swapping = true;
-  const inCdPlayer = screens.player.classList.contains('variant-discman');
   try {
-    if (inCdPlayer) await swapInCdPlayer();
-    else await swapOnDisc();
+    await swapOnDisc();
   } finally {
     swapping = false;
     setDiscArt(pendingArt);
   }
-  await releaseHold(inCdPlayer);
+  await releaseHold();
 }
 
 /** Main view: the old disc rolls off to the right and the new one rolls in from the left,
@@ -511,10 +480,13 @@ async function swapOnDisc() {
   d.getAnimations().forEach((a) => a.cancel());
 }
 
-/** CD player view: lid opens, old CD out, new CD in, lid closes (3D). */
-async function swapInCdPlayer() {
-  if (!cd3d) return setDiscArt(pendingArt);
-  await cd3d.swapDisc(() => setDiscArt(pendingArt));
+/** Overlay: just put the new cover on the disc (rolling discs on an album change). */
+async function overlayTrackChange(t: Spotify.Track, animate: boolean) {
+  currentUri = t.uri;
+  const large = [...t.album.images].sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]?.url;
+  if (!large) return;
+  await preload(large);
+  if (currentUri === t.uri) void changeDisc(large, animate);
 }
 
 /** Song info + cover for the phone's media notification / lock screen. */
@@ -545,6 +517,7 @@ function updatePositionState(s: Spotify.PlaybackState | null) {
 }
 
 async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState, animate: boolean) {
+  if (overlay) return overlayTrackChange(t, animate);
   currentUri = t.uri;
   const artists = t.artists.map((a) => a.name).join(', ');
   el.title.textContent = t.name;
@@ -553,7 +526,6 @@ async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState, animate
   el.album.textContent = t.album.name;
   el.context.textContent = s.context?.metadata?.name ? `Playing from ${s.context.metadata.name}` : 'Now playing';
   document.title = `${t.name} · ${artists}`;
-  setLcdText(`${t.name} · ${artists} · ${t.album.name}`);
   updateMediaMetadata(t, artists);
 
   const images = [...t.album.images].sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
@@ -599,6 +571,7 @@ async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState, animate
 
 /** Ask Spotify whether the current song is in Liked Songs (one retry). */
 async function refreshLiked() {
+  if (overlay) return;
   const uri = currentUri;
   const uris = libraryUris;
   if (!uri) return;
@@ -618,9 +591,6 @@ function setLiked(v: boolean) {
   liked = v;
   el.btnLike.setAttribute('aria-pressed', String(v));
   el.btnLike.setAttribute('aria-label', v ? 'Remove from Liked Songs' : 'Save to Liked Songs');
-  el.dmLike.setAttribute('aria-pressed', String(v));
-  el.dmLike.setAttribute('aria-label', v ? 'Remove from Liked Songs' : 'Save to Liked Songs');
-  el.lcdLike.classList.toggle('on', v);
 }
 
 // Disc rotation: 33⅓ RPM, with a short spin-up on play and a longer coast-down on pause.
@@ -674,10 +644,6 @@ function spinDisc(now: number) {
       else a.playbackRate = rate;
     }
   }
-  if (cd3d && anims[0]) {
-    const t = Number(anims[0].currentTime ?? 0);
-    cd3d.setAngle(((t % TURN_MS) / TURN_MS) * Math.PI * 2);
-  }
 }
 
 /** Current playback position in ms, extrapolated between SDK events. */
@@ -700,7 +666,6 @@ function tick(now: number = performance.now()) {
     if (sec !== lastSecond) {
       lastSecond = sec;
       el.tElapsed.textContent = fmt(pos);
-      el.lcdTime.textContent = fmt(pos);
     }
   }
   requestAnimationFrame(tick);
@@ -846,130 +811,6 @@ window.addEventListener('resize', () => {
   box.classList.toggle('overflowing', el.title.scrollWidth - box.clientWidth > 2);
 });
 
-// ---------- CD player variant ----------
-type Variant = 'disc' | 'discman';
-const VARIANT_KEY = 'disc.variant';
-
-let cd3d: CdPlayer3D | null = null;
-let cd3dLoading: Promise<void> | null = null;
-
-function readLcd(): LcdState {
-  const rep = state?.repeat_mode ?? 0;
-  return {
-    status: readingDisc ? 'READING' : (el.lcdStatus.textContent ?? ''),
-    text: el.lcdText.textContent ?? '',
-    time: el.lcdTime.textContent ?? '0:00',
-    shuffle: state?.shuffle ?? false,
-    repeat: rep === 2 ? 'one' : rep === 1 ? 'all' : 'off',
-    like: liked,
-  };
-}
-
-async function ensureCd3d() {
-  if (cd3d) return;
-  cd3dLoading ??= import('./cdplayer3d')
-    .then(({ CdPlayer3D }) => {
-      cd3d = new CdPlayer3D({ container: el.dm3d, onPress: on3dPress, read: readLcd });
-      if (discArtUrl) void cd3d.setArt(discArtUrl);
-      if (import.meta.env.DEV) (window as unknown as { __cd3d: CdPlayer3D }).__cd3d = cd3d;
-    })
-    .catch((err) => {
-      console.error('[3d]', err);
-      el.dm3d.innerHTML = '<p class="dm3d-msg">The 3D CD player needs WebGL, which this browser can\'t provide.</p>';
-    });
-  await cd3dLoading;
-}
-
-function setVariant(v: Variant) {
-  screens.player.classList.toggle('variant-discman', v === 'discman');
-  if (v === 'discman') void ensureCd3d().then(() => cd3d?.start());
-  else cd3d?.stop();
-  el.btnView.setAttribute('aria-label', v === 'discman' ? 'Switch to disc view' : 'Switch to CD player view');
-  try {
-    localStorage.setItem(VARIANT_KEY, v);
-  } catch {
-    /* private mode: just don't remember */
-  }
-}
-
-function savedVariant(): Variant {
-  try {
-    return localStorage.getItem(VARIANT_KEY) === 'discman' ? 'discman' : 'disc';
-  } catch {
-    return 'disc';
-  }
-}
-
-/** Like a real CD player: past the first 3 s, "previous" restarts the song. */
-function previousLikeACdPlayer() {
-  if (state && currentPos() > 3000) void ctl.seek(0);
-  else void ctl.previous();
-}
-
-/** Tap = skip; press and hold = scan through the song (5 s every 250 ms). */
-function scanController(direction: 1 | -1, onTap: () => void) {
-  let holdTimer = 0;
-  let scanTimer = 0;
-  let scanning = false;
-  let target = 0;
-  return {
-    down() {
-      clearTimeout(holdTimer);
-      holdTimer = window.setTimeout(() => {
-        if (!state) return;
-        scanning = true;
-        target = currentPos();
-        scanTimer = window.setInterval(() => {
-          if (!state) return;
-          target = Math.max(0, Math.min(state.duration - 1000, target + direction * 5000));
-          el.lcdTime.textContent = fmt(target);
-          if ('vibrate' in navigator) navigator.vibrate(4);
-        }, 250);
-      }, 450);
-    },
-    up(tapped = true) {
-      clearTimeout(holdTimer);
-      clearInterval(scanTimer);
-      if (scanning) {
-        scanning = false;
-        if (state && ctl.ready()) void ctl.seek(Math.round(target));
-      } else if (tapped) onTap();
-    },
-  };
-}
-
-const scanPrev = scanController(-1, previousLikeACdPlayer);
-const scanNext = scanController(1, () => void ctl.next());
-
-function on3dPress(action: Action, phase: Phase) {
-  if (phase === 'down' && 'vibrate' in navigator) navigator.vibrate(8);
-  if (action === 'prev' || action === 'next') {
-    const c = action === 'prev' ? scanPrev : scanNext;
-    if (phase === 'down') c.down();
-    else c.up(phase === 'up');
-    return;
-  }
-  if (phase !== 'up') return;
-  if (action === 'play') void togglePlay();
-  else if (action === 'shuffle') void toggleShuffle();
-  else if (action === 'repeat') void cycleRepeat();
-  else if (action === 'like') void toggleLike();
-}
-
-function wireCdPlayer() {
-  el.btnView.addEventListener('click', () =>
-    setVariant(screens.player.classList.contains('variant-discman') ? 'disc' : 'discman'),
-  );
-  el.dmPlay.addEventListener('click', () => void togglePlay());
-  el.dmShuffle.addEventListener('click', () => void toggleShuffle());
-  el.dmRepeat.addEventListener('click', () => void cycleRepeat());
-  el.dmLike.addEventListener('click', () => void toggleLike());
-  // Hidden buttons (keyboard / screen reader): a click is a tap.
-  el.dmPrev.addEventListener('click', () => previousLikeACdPlayer());
-  el.dmNext.addEventListener('click', () => void ctl.next());
-  setVariant(savedVariant());
-}
-
 function toLogin(message?: string) {
   player?.disconnect();
   player = null;
@@ -985,9 +826,7 @@ function wire() {
     toLogin();
   });
 
-  window.addEventListener('pointerdown', unlockSfx, { once: true });
   el.btnStart.addEventListener('click', async () => {
-    unlockSfx();
     primeKeepAlive();
     if (!player) return;
     await player.activateElement(); // unlocks audio on browsers that need a user gesture
@@ -1037,7 +876,6 @@ function wire() {
     }
     // Leaving the page: finish any disc change right now and let the music play,
     // because animations (and the timers waiting on them) stop in hidden tabs.
-    cd3d?.finishTweens();
     el.disc.getAnimations().forEach((a) => a.finish());
     void releaseHold();
   });
@@ -1068,7 +906,7 @@ function wire() {
       void ctl.pause();
     });
     on('nexttrack', () => void ctl.next());
-    on('previoustrack', () => previousLikeACdPlayer());
+    on('previoustrack', () => void ctl.previous());
     on('seekbackward', (d) => seekBy(-(d.seekOffset ?? 10)));
     on('seekforward', (d) => seekBy(d.seekOffset ?? 10));
     on('seekto', (d) => {
@@ -1271,7 +1109,6 @@ async function playPlaylist(p: Playlist) {
   openLibrary(false);
   if (mode === 'here') {
     primeKeepAlive();
-    unlockSfx();
   }
   try {
     const device = await targetDevice();
@@ -1297,7 +1134,6 @@ function wireLibrary() {
 // ---------- Boot ----------
 async function init() {
   wire();
-  wireCdPlayer();
   wireMenu();
   wireLibrary();
   wireDevices();
@@ -1316,6 +1152,14 @@ async function init() {
   } catch (e) {
     console.error(e);
     toast('Login failed. Check the redirect URI in your Spotify app settings.');
+  }
+
+  overlay = overlayParam();
+  if (overlay) {
+    mode = 'remote'; // read-only: show what's playing anywhere on the account
+    document.documentElement.classList.add('overlay');
+    const q = new URLSearchParams(location.search);
+    if (q.get('shadow') === '0') document.documentElement.classList.add('no-shadow');
   }
 
   if (!isLoggedIn()) {

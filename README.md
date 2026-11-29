@@ -42,34 +42,39 @@ To pick what to play, use any Spotify app (phone, desktop) and choose **Disc Pla
 device. Playback controls work from both sides. If playback moves to another device, tap
 *Play here* to bring it back.
 
-### CD player view (3D)
+When the album changes, the old disc rolls off to the right and the new one rolls in from the
+left. In browser mode, playback waits until the new disc is in, then restarts the song. With
+"reduce motion" turned on, the disc changes without the animation.
 
-The button next to *Log out* switches to an early-2000s round portable CD player, rendered in
-real-time 3D with three.js (`src/cdplayer3d.ts`). The app remembers your choice. The 3D code
-loads only when you open this view.
-
-- Champagne-metal lid on a glossy teal shell, studio lighting and soft shadows.
-- Glossy keys that sink when pressed: ◀◀, ▶▶, and the teal ▶‖. Three MODE domes for shuffle,
-  repeat and like glow orange when on.
-- An inline remote on a cable, with an LCD showing PLAY/PAUSE, time, SHUF/REP/REP1/♥ and a
-  scrolling song · artist · album line.
-- When the album changes, the lid hinges open, the old CD slides out, the new one (printed with
-  the cover) slides in and the lid closes. Playback waits, with the LCD showing READING,
-  until the disc is in and the motor has spun up.
-- Synthesized sound effects (Web Audio, `src/sfx.ts`, no audio files): lid latch and snap,
-  CD sliding out and in, the click onto the spindle, motor spin-up, and key clicks.
-- Hidden HTML buttons mirror the keys, so the view works with a keyboard or screen reader.
-
-- **◀◀ / ▶▶**: tap to skip. Hold to scan through the song 5 s at a time, and release to jump there.
-- **◀◀** past the first 3 s restarts the song instead of going back.
-- On Android, presses give a short vibration.
-- With "reduce motion" turned on, the disc changes without the animation.
-
-In the disc view, a song title too long to fit scrolls through once when the song starts,
+A song title too long to fit scrolls through once when the song starts,
 then every 12 seconds.
 
 The layout is a single column on phones and narrow windows. On wide screens (desktop, TV)
 the disc sits on the left and the song info on the right.
+
+## OBS overlay
+
+Add the spinning CD to a stream, for example in a corner over gameplay. The overlay shows only
+the disc, on a transparent background, with no title or artist, so you can add those in OBS
+however you like.
+
+1. In OBS, add a **Browser** source with the URL
+   `https://sky0matic.github.io/disc-player/?overlay`
+2. Set the width and height you want, e.g. 400 × 400. The disc always fits the smaller side
+   and stays centred.
+3. The first time, right-click the source → **Interact**, click *Connect Spotify* and log in.
+   OBS keeps the login after that.
+
+The overlay never plays audio. It shows what's playing anywhere on your account (the Spotify
+app, Disc Player on another device, …) and checks about every 1.5 s. The disc spins while
+music plays, coasts to a stop on pause, rolls to the next disc on an album change, and fades
+out when nothing is playing.
+
+Options, added to the URL:
+
+| Option | Effect |
+|---|---|
+| `?overlay&shadow=0` | No drop shadow; the disc fills the whole source |
 
 ## Install it as an app (PWA)
 
@@ -125,8 +130,11 @@ src/
   auth.ts    PKCE login, token storage + auto-refresh
   api.ts     Web API calls: transfer playback, shuffle, repeat, Liked Songs
   color.ts   picks a background colour and an accent colour from the cover
-  main.ts    Web Playback SDK, UI state, progress, keyboard and media keys
-  style.css  the CD, the spin animation, the blurred background, responsive layout
+  main.ts    Web Playback SDK, UI state, progress, keyboard and media keys, OBS overlay
+  remote.ts  "Spotify app" mode: read and control playback on another device; playlists
+  media.ts   silent keep-alive audio so the phone keeps a browser player running
+  screen.ts  keep screen on (Wake Lock) and full screen
+  style.css  the CD, the spin animation, the blurred background, responsive layout, overlay
 ```
 
 - **Spinning:** 33⅓ RPM. The rotation is a Web Animation, which the browser runs off the main thread, so the disc keeps turning smoothly while Spotify loads the next song. The app only eases its speed: about 0.7 s to spin up when you press play, and about 1.4 s to coast to a stop when you pause. Tweak `RPM`, `SPIN_UP_MS` and `SPIN_DOWN_MS` in `main.ts`.

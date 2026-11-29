@@ -66,10 +66,12 @@ button { font: inherit; color: inherit; }
 .hero-disc {
   width: 180px; height: 180px; border-radius: 50%;
   background:
-    radial-gradient(circle, #0e0d12 0 7%, rgba(220,224,235,0.55) 7.5% 15%, transparent 15.5%),
+    radial-gradient(circle closest-side, transparent 12.2%, rgba(255,255,255,0.5) 12.5%, rgba(255,255,255,0.08) 13.5%, rgba(255,255,255,0.18) 19.2%, rgba(255,255,255,0.06) 20.5%, rgba(255,255,255,0.28) 27.5%, transparent 27.8%),
+    radial-gradient(circle closest-side, transparent 27.6%, #c9cdd4 27.8%, #8e939c 33%, #e9ecf1 38%, transparent 38.3%),
     conic-gradient(from 0deg, rgba(122,162,255,0.3), transparent 60deg, rgba(255,210,122,0.3) 140deg, transparent 220deg, rgba(255,138,200,0.3) 300deg, rgba(122,162,255,0.3)),
     linear-gradient(160deg, #ff8a4c, #d6336c 52%, #3b1e6e);
-  box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 12.3%, #000 12.5%);
+  mask: radial-gradient(circle closest-side, transparent 12.3%, #000 12.5%);
   animation: spin 4s linear infinite;
 }
 
@@ -120,8 +122,11 @@ button { font: inherit; color: inherit; }
   inset: 0;
   background: linear-gradient(160deg, #ff8a4c, #d6336c 52%, #3b1e6e);
   background-size: cover; background-position: center;
-  box-shadow: inset 0 0 0 3px rgba(255,255,255,0.18);
   will-change: transform; /* rotated from main.ts so it can spin up / coast down */
+  /* Real CD proportions (120 mm disc): print stops at the 46 mm silver band and
+     ~1 mm before the edge. Percentages are of the radius (closest-side). */
+  -webkit-mask: radial-gradient(circle closest-side, transparent 38%, #000 38.3%, #000 98.4%, transparent 98.7%);
+  mask: radial-gradient(circle closest-side, transparent 38%, #000 38.3%, #000 98.4%, transparent 98.7%);
 }
 .disc-sheen {
   inset: 0;
@@ -130,9 +135,33 @@ button { font: inherit; color: inherit; }
     rgba(255,255,255,0) 160deg, rgba(122,255,214,0.18) 220deg, rgba(255,255,255,0) 280deg,
     rgba(255,138,200,0.2) 330deg, rgba(122,162,255,0.22));
   mix-blend-mode: screen;
+  -webkit-mask: radial-gradient(circle closest-side, transparent 38%, #000 38.3%);
+  mask: radial-gradient(circle closest-side, transparent 38%, #000 38.3%);
 }
-.disc-ring { inset: 35%; background: rgba(220,224,235,0.55); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.5); }
-.disc-hole { inset: 43%; background: #0e0d12; box-shadow: 0 0 0 3px rgba(255,255,255,0.35); }
+/* Silver band (33–46 mm): mirrored aluminium catching the light. */
+.disc-ring {
+  inset: 0;
+  background: conic-gradient(from 200deg,
+    #8e939c, #e9ecf1 40deg, #9ea3ab 85deg, #5f646c 140deg, #c9cdd4 200deg,
+    #f4f6f9 235deg, #8a8f98 290deg, #b9bdc4 330deg, #8e939c);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 27.5%, #000 27.8%, #000 38%, transparent 38.3%);
+  mask: radial-gradient(circle closest-side, transparent 27.5%, #000 27.8%, #000 38%, transparent 38.3%);
+}
+/* Clear polycarbonate hub (15–33 mm): see-through, with the raised stacking ring,
+   the bevelled hole edge and the clear outer rim as faint highlights. The hole
+   itself is empty, so the background shows through it. */
+.disc-hole {
+  inset: 0;
+  background: radial-gradient(circle closest-side,
+    transparent 12.2%,
+    rgba(255,255,255,0.55) 12.5%, rgba(255,255,255,0.12) 13.4%,
+    rgba(255,255,255,0.07) 18%,
+    rgba(255,255,255,0.22) 19.2%, rgba(255,255,255,0.06) 20.4%,
+    rgba(255,255,255,0.08) 27%, rgba(255,255,255,0.3) 27.5%, transparent 27.8%,
+    transparent 98.4%, rgba(255,255,255,0.28) 98.7%, rgba(255,255,255,0.1) 100%);
+}
+/* Drop shadow only under the plastic, not through the hole. */
+.disc { box-shadow: none; filter: drop-shadow(0 24px 40px rgba(0,0,0,0.55)); }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {

@@ -44,15 +44,19 @@ device. Playback controls work from both sides. If playback moves to another dev
 
 ### CD player view
 
-The button next to *Log out* switches to a portable CD player seen from above, and the app
-remembers your choice. The player has a hinged lid with the CD bulge pressed into it, a clear
-window where you watch the disc spin, a small LCD (PLAY/PAUSE, time, SHUF/REP/REP1/heart and a
-scrolling song · artist · album line), SHUFFLE / REPEAT / LIKE keys with LEDs on the lid, and
-the transport keys on the front edge:
+The button next to *Log out* switches to an early-2000s round portable CD player, and the app
+remembers your choice. It has a champagne lid on a glossy teal shell, big glossy keys down the
+left (◀◀, ▶▶, and the teal ▶‖), and small MODE keys for shuffle, repeat and like that glow orange
+when on. The song info is on the inline remote's LCD: PLAY/PAUSE, time, SHUF/REP/REP1/♥ and a
+scrolling song · artist · album line.
+
+When the next song is from another album, the lid flips open, the old CD slides out, the new one
+slides in and the lid closes. In the disc view, the disc rolls off and the new one rolls in.
 
 - **◀◀ / ▶▶**: tap to skip. Hold to scan through the song 5 s at a time, and release to jump there.
 - **◀◀** past the first 3 s restarts the song instead of going back.
 - On Android, presses give a short vibration.
+- With "reduce motion" turned on, the disc changes without the animation.
 
 The layout is a single column on phones and narrow windows. On wide screens (desktop, TV)
 the disc sits on the left and the song info on the right.

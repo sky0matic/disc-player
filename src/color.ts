@@ -5,6 +5,8 @@
 export interface Palette {
   bg: string; // dark enough for white text
   accent: string; // bright enough to read on bg
+  /** 16×16 PNG of the cover: scaled up full-screen it is already a soft blur. */
+  backdrop?: string;
 }
 
 export const FALLBACK: Palette = { bg: 'hsl(260 14% 14%)', accent: 'hsl(30 100% 72%)' };
@@ -105,7 +107,19 @@ export async function extractPalette(url: string): Promise<Palette> {
     const [ah, as] = vivid ? vivid.hsl : [bh, bs];
     const accent: HSL = as < 0.2 ? [0, 0, 0.92] : [ah, clamp(as, 0.55, 0.95), 0.74];
 
-    const palette = { bg: css(bg), accent: css(accent) };
+    // Downscaling does most of the blurring for free, so the CSS blur on the
+    // full-screen layer can stay small (cheap to paint on every song change).
+    let backdrop: string | undefined;
+    try {
+      const tiny = document.createElement('canvas');
+      tiny.width = tiny.height = 16;
+      tiny.getContext('2d')?.drawImage(canvas, 0, 0, 16, 16);
+      backdrop = tiny.toDataURL('image/png');
+    } catch {
+      backdrop = undefined;
+    }
+
+    const palette = { bg: css(bg), accent: css(accent), backdrop };
     cache.set(url, palette);
     return palette;
   } catch (err) {

@@ -39,6 +39,8 @@ const el = {
   bgArt: [...document.querySelectorAll<HTMLElement>('.bg-art')],
   // CD player variant
   btnView: $<HTMLButtonElement>('btn-view'),
+  dmLid: $('dm-lid'),
+  dmCd: $('dm-cd'),
   lcdStatus: $('lcd-status'),
   lcdText: $('lcd-text'),
   lcdTime: $('lcd-time'),
@@ -88,6 +90,9 @@ let liked = false;
 let libraryUris: string[] = [];
 let seeking = false;
 let bgLayer = 0;
+let currentAlbumUri = '';
+let pausedAt = 0; // when the SDK last reported a pause
+let userPausedAt = 0; // when *we* last asked to pause
 
 const REPEAT_MODES = ['off', 'context', 'track'] as const;
 const REPEAT_LABELS = ['Repeat: off', 'Repeat: all', 'Repeat: one'];
@@ -162,6 +167,7 @@ function setAway(away: boolean) {
 }
 
 function onState(s: Spotify.PlaybackState | null) {
+  if (s?.paused && (!state || !state.paused)) pausedAt = performance.now();
   state = s;
   stateAt = performance.now();
 
@@ -209,6 +215,90 @@ function updatePlayLabels(playing: boolean) {
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
 }
 
+const decoded = new Map<string, HTMLImageElement>(); // keeps decoded covers alive
+async function preload(url: string) {
+  if (decoded.has(url)) return;
+  const img = new Image();
+  img.src = url;
+  try {
+    await img.decode();
+    decoded.set(url, img);
+    if (decoded.size > 12) decoded.delete(decoded.keys().next().value as string);
+  } catch {
+    /* fine: the browser will just load it normally */
+  }
+}
+
+function setDiscArt(url: string) {
+  for (const art of el.discArts) art.style.backgroundImage = `url("${url}")`;
+}
+
+let swapping = false;
+let pendingArt = '';
+
+/** Put a new album on the disc; with a little disc-change animation when the album changed. */
+async function changeDisc(url: string, animate: boolean) {
+  pendingArt = url;
+  if (swapping) return; // the running swap picks up pendingArt at its midpoint
+  if (!animate || reducedMotion || screens.player.hidden) return setDiscArt(url);
+  swapping = true;
+  try {
+    if (screens.player.classList.contains('variant-discman')) await swapInCdPlayer();
+    else await swapOnDisc();
+  } finally {
+    swapping = false;
+    setDiscArt(pendingArt);
+  }
+}
+
+/** Main view: the old disc rolls off to the left, the new one rolls in from the right. */
+async function swapOnDisc() {
+  const d = el.disc;
+  await d.animate(
+    [
+      { transform: 'translateX(0) rotate(0deg)', opacity: 1 },
+      { transform: 'translateX(-70vw) rotate(-200deg)', opacity: 0 },
+    ],
+    { duration: 380, easing: 'cubic-bezier(0.5, 0, 0.75, 0)', fill: 'forwards' },
+  ).finished;
+  setDiscArt(pendingArt);
+  await d.animate(
+    [
+      { transform: 'translateX(70vw) rotate(200deg)', opacity: 0 },
+      { transform: 'translateX(0) rotate(0deg)', opacity: 1 },
+    ],
+    { duration: 560, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' },
+  ).finished;
+  d.getAnimations().forEach((a) => a.cancel());
+}
+
+/** CD player view: lid opens, old CD out, new CD in, lid closes. */
+async function swapInCdPlayer() {
+  const lid = el.dmLid;
+  const cd = el.dmCd;
+  const shut = { transform: 'rotateX(0deg)' };
+  const open = { transform: 'rotateX(-76deg)' };
+  await lid.animate([shut, open], { duration: 380, easing: 'cubic-bezier(0.3, 0.7, 0.3, 1)', fill: 'forwards' }).finished;
+  await cd.animate(
+    [
+      { transform: 'translate(0, 0) rotate(0deg)', opacity: 1 },
+      { transform: 'translate(85%, 25%) rotate(60deg)', opacity: 0 },
+    ],
+    { duration: 300, easing: 'ease-in', fill: 'forwards' },
+  ).finished;
+  setDiscArt(pendingArt);
+  await cd.animate(
+    [
+      { transform: 'translate(-85%, 25%) rotate(-60deg)', opacity: 0 },
+      { transform: 'translate(0, 0) rotate(0deg)', opacity: 1 },
+    ],
+    { duration: 380, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)', fill: 'forwards' },
+  ).finished;
+  await lid.animate([open, shut], { duration: 300, easing: 'cubic-bezier(0.6, 0, 0.8, 0.4)', fill: 'forwards' }).finished;
+  lid.getAnimations().forEach((a) => a.cancel());
+  cd.getAnimations().forEach((a) => a.cancel());
+}
+
 async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState) {
   currentUri = t.uri;
   const artists = t.artists.map((a) => a.name).join(', ');
@@ -222,20 +312,28 @@ async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState) {
   const images = [...t.album.images].sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
   const large = images[0]?.url;
   const small = images[images.length - 1]?.url;
+  const albumChanged = currentAlbumUri !== '' && t.album.uri !== currentAlbumUri;
+  currentAlbumUri = t.album.uri;
 
-  if (large) {
-    for (const art of el.discArts) art.style.backgroundImage = `url("${large}")`;
+  // Load + decode the cover and work out the colours *before* touching the page,
+  // so the swap is one cheap change instead of a decode in the middle of a frame.
+  const [, palette] = await Promise.all([
+    large ? preload(large) : Promise.resolve(),
+    small ? extractPalette(small) : Promise.resolve(null),
+  ]);
+  if (currentUri !== t.uri) return; // skipped again while we were working
+
+  if (large) void changeDisc(large, albumChanged);
+  const backdrop = palette?.backdrop ?? small ?? large;
+  if (backdrop) {
     // Cross-fade the blurred background between the two layers.
     const next = el.bgArt[bgLayer ^ 1];
-    next.style.backgroundImage = `url("${small ?? large}")`;
+    next.style.backgroundImage = `url("${backdrop}")`;
     next.classList.add('on');
     el.bgArt[bgLayer].classList.remove('on');
     bgLayer ^= 1;
   }
-
-  if (small) {
-    const palette = await extractPalette(small);
-    if (currentUri !== t.uri) return; // skipped again while we were working
+  if (palette) {
     document.documentElement.style.setProperty('--bg', palette.bg);
     document.documentElement.style.setProperty('--accent', palette.accent);
   }
@@ -294,7 +392,10 @@ let lastFrame = performance.now();
 function spinDisc(now: number) {
   const dt = Math.min(100, now - lastFrame); // clamp after the tab was in the background
   lastFrame = now;
-  const playing = state !== null && !state.paused;
+  // Spotify reports "paused" for a moment while it loads the next song. Only slow
+  // the disc for a real pause: one we asked for, or one that lasts over 0.5 s.
+  const blip = state?.paused && now - pausedAt < 500 && now - userPausedAt > 1000;
+  const playing = state !== null && (!state.paused || !!blip);
   const target = playing ? TOP_SPEED : 0;
   const tau = playing ? SPIN_UP_MS / 3 : SPIN_DOWN_MS / 3; // ~95% of the way in SPIN_*_MS
   speed += (target - speed) * (1 - Math.exp(-dt / tau));
@@ -335,6 +436,7 @@ function tick(now: number = performance.now()) {
 async function togglePlay() {
   if (!player) return;
   if (!state) return bringPlaybackHere(true);
+  if (!state.paused) userPausedAt = performance.now();
   await player.togglePlay();
 }
 

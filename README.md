@@ -71,6 +71,19 @@ then every 12 seconds.
 The layout is a single column on phones and narrow windows. On wide screens (desktop, TV)
 the disc sits on the left and the song info on the right.
 
+## Install it as an app (PWA)
+
+Open the site and add it to your home screen. You get its own icon and a full-screen window
+without the browser bars.
+
+- **Android (Chrome):** menu ⋮ → *Install app* (or *Add to Home screen*).
+- **iPhone/iPad (Safari):** Share → *Add to Home Screen*.
+- **Desktop (Chrome/Edge):** the install icon at the right of the address bar.
+
+A small service worker (`public/sw.js`) caches only the app's own files, so it opens
+instantly. Spotify itself (login, API, player, covers) always uses the network. If login
+misbehaves inside the installed app on iPhone, log in once in Safari, then open the app.
+
 ## How it works
 
 ```

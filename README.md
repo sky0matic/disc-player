@@ -42,21 +42,28 @@ To pick what to play, use any Spotify app (phone, desktop) and choose **Disc Pla
 device. Playback controls work from both sides. If playback moves to another device, tap
 *Play here* to bring it back.
 
-### CD player view
+### CD player view (3D)
 
-The button next to *Log out* switches to an early-2000s round portable CD player, and the app
-remembers your choice. It has a champagne lid on a glossy teal shell, big glossy keys down the
-left (◀◀, ▶▶, and the teal ▶‖), and small MODE keys for shuffle, repeat and like that glow orange
-when on. The song info is on the inline remote's LCD: PLAY/PAUSE, time, SHUF/REP/REP1/♥ and a
-scrolling song · artist · album line.
+The button next to *Log out* switches to an early-2000s round portable CD player, rendered in
+real-time 3D with three.js (`src/cdplayer3d.ts`). The app remembers your choice. The 3D code
+loads only when you open this view.
 
-When the next song is from another album, the lid flips open, the old CD slides out, the new one
-slides in and the lid closes. In the disc view, the disc rolls off and the new one rolls in.
+- Champagne-metal lid on a glossy teal shell, studio lighting and soft shadows.
+- Glossy keys that sink when pressed: ◀◀, ▶▶, and the teal ▶‖. Three MODE domes for shuffle,
+  repeat and like glow orange when on.
+- An inline remote on a cable, with an LCD showing PLAY/PAUSE, time, SHUF/REP/REP1/♥ and a
+  scrolling song · artist · album line.
+- When the album changes, the lid hinges open, the old CD slides out, the new one (printed with
+  the cover) slides in and the lid closes.
+- Hidden HTML buttons mirror the keys, so the view works with a keyboard or screen reader.
 
 - **◀◀ / ▶▶**: tap to skip. Hold to scan through the song 5 s at a time, and release to jump there.
 - **◀◀** past the first 3 s restarts the song instead of going back.
 - On Android, presses give a short vibration.
 - With "reduce motion" turned on, the disc changes without the animation.
+
+In the disc view, a song title too long to fit scrolls through once when the song starts,
+then every 12 seconds.
 
 The layout is a single column on phones and narrow windows. On wide screens (desktop, TV)
 the disc sits on the left and the song info on the right.
@@ -81,6 +88,11 @@ src/
   February 2026 API changes. Songs go in a comma-separated `uris` query parameter. Relinked
   songs (regional copies) are checked under both URIs, and the heart refreshes when you come
   back to the tab.
+
+## Future improvements
+
+- [Bring your own Client ID](https://github.com/sky0matic/disc-player/issues/1), so anyone with
+  Premium can use the hosted site without being on the 5-user list.
 
 ## Troubleshooting
 

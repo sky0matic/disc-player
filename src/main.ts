@@ -2,6 +2,7 @@ import './style.css';
 import { getAccessToken, handleRedirect, hasClientId, isLoggedIn, login, logout } from './auth';
 import { ApiError, spotify } from './api';
 import { extractPalette } from './color';
+import type { Action, CdPlayer3D, LcdState, Phase } from './cdplayer3d';
 
 // ---------- DOM ----------
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -39,8 +40,7 @@ const el = {
   bgArt: [...document.querySelectorAll<HTMLElement>('.bg-art')],
   // CD player variant
   btnView: $<HTMLButtonElement>('btn-view'),
-  dmLid: $('dm-lid'),
-  dmCd: $('dm-cd'),
+  dm3d: $('dm3d'),
   lcdStatus: $('lcd-status'),
   lcdText: $('lcd-text'),
   lcdTime: $('lcd-time'),
@@ -56,9 +56,7 @@ const el = {
 };
 
 function setLcdText(text: string) {
-  el.lcdText.textContent = text.toUpperCase();
-  // Scroll at a steady ~7 characters per second whatever the length.
-  el.lcdText.style.setProperty('--marquee', `${Math.max(6, text.length / 7 + 4)}s`);
+  el.lcdText.textContent = text;
 }
 
 function show(name: keyof typeof screens) {
@@ -229,8 +227,11 @@ async function preload(url: string) {
   }
 }
 
+let discArtUrl = '';
 function setDiscArt(url: string) {
+  discArtUrl = url;
   for (const art of el.discArts) art.style.backgroundImage = `url("${url}")`;
+  void cd3d?.setArt(url);
 }
 
 let swapping = false;
@@ -272,37 +273,17 @@ async function swapOnDisc() {
   d.getAnimations().forEach((a) => a.cancel());
 }
 
-/** CD player view: lid opens, old CD out, new CD in, lid closes. */
+/** CD player view: lid opens, old CD out, new CD in, lid closes (3D). */
 async function swapInCdPlayer() {
-  const lid = el.dmLid;
-  const cd = el.dmCd;
-  const shut = { transform: 'rotateX(0deg)' };
-  const open = { transform: 'rotateX(-76deg)' };
-  await lid.animate([shut, open], { duration: 380, easing: 'cubic-bezier(0.3, 0.7, 0.3, 1)', fill: 'forwards' }).finished;
-  await cd.animate(
-    [
-      { transform: 'translate(0, 0) rotate(0deg)', opacity: 1 },
-      { transform: 'translate(85%, 25%) rotate(60deg)', opacity: 0 },
-    ],
-    { duration: 300, easing: 'ease-in', fill: 'forwards' },
-  ).finished;
-  setDiscArt(pendingArt);
-  await cd.animate(
-    [
-      { transform: 'translate(-85%, 25%) rotate(-60deg)', opacity: 0 },
-      { transform: 'translate(0, 0) rotate(0deg)', opacity: 1 },
-    ],
-    { duration: 380, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)', fill: 'forwards' },
-  ).finished;
-  await lid.animate([open, shut], { duration: 300, easing: 'cubic-bezier(0.6, 0, 0.8, 0.4)', fill: 'forwards' }).finished;
-  lid.getAnimations().forEach((a) => a.cancel());
-  cd.getAnimations().forEach((a) => a.cancel());
+  if (!cd3d) return setDiscArt(pendingArt);
+  await cd3d.swapDisc(() => setDiscArt(pendingArt));
 }
 
 async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState) {
   currentUri = t.uri;
   const artists = t.artists.map((a) => a.name).join(', ');
   el.title.textContent = t.name;
+  scheduleTitleScroll();
   el.artist.textContent = artists;
   el.album.textContent = t.album.name;
   el.context.textContent = s.context?.metadata?.name ? `Playing from ${s.context.metadata.name}` : 'Now playing';
@@ -404,6 +385,7 @@ function spinDisc(now: number) {
   angle = (angle + speed * dt) % 360;
   const t = `rotate(${angle.toFixed(2)}deg)`;
   for (const art of el.discArts) art.style.transform = t;
+  cd3d?.setAngle((angle * Math.PI) / 180);
 }
 
 /** Current playback position in ms, extrapolated between SDK events. */
@@ -476,12 +458,83 @@ async function toggleLike() {
   }
 }
 
+// ---------- Long titles scroll through ----------
+const TITLE_EVERY_MS = 12_000;
+let titleTimer = 0;
+
+function scrollTitleOnce() {
+  const box = el.title.parentElement as HTMLElement;
+  const overflow = el.title.scrollWidth - box.clientWidth;
+  box.classList.toggle('overflowing', overflow > 2);
+  if (overflow <= 2 || reducedMotion || screens.player.hidden) return;
+  const pxPerSec = 40;
+  const travel = (overflow / pxPerSec) * 1000;
+  const hold = 1200;
+  const total = hold + travel + hold + travel / 2;
+  box.classList.add('scrolling');
+  const anim = el.title.animate(
+    [
+      { transform: 'translateX(0)', offset: 0 },
+      { transform: 'translateX(0)', offset: hold / total },
+      { transform: `translateX(${-overflow - 12}px)`, offset: (hold + travel) / total },
+      { transform: `translateX(${-overflow - 12}px)`, offset: (hold + travel + hold) / total },
+      { transform: 'translateX(0)', offset: 1 },
+    ],
+    { duration: total, easing: 'ease-in-out' },
+  );
+  anim.onfinish = anim.oncancel = () => box.classList.remove('scrolling');
+}
+
+/** On a new song: scroll once after a moment, then every 12 s. */
+function scheduleTitleScroll() {
+  el.title.getAnimations().forEach((a) => a.cancel());
+  clearInterval(titleTimer);
+  window.setTimeout(scrollTitleOnce, 1500);
+  titleTimer = window.setInterval(scrollTitleOnce, TITLE_EVERY_MS);
+}
+window.addEventListener('resize', () => {
+  const box = el.title.parentElement as HTMLElement;
+  box.classList.toggle('overflowing', el.title.scrollWidth - box.clientWidth > 2);
+});
+
 // ---------- CD player variant ----------
 type Variant = 'disc' | 'discman';
 const VARIANT_KEY = 'disc.variant';
 
+let cd3d: CdPlayer3D | null = null;
+let cd3dLoading: Promise<void> | null = null;
+
+function readLcd(): LcdState {
+  const rep = state?.repeat_mode ?? 0;
+  return {
+    status: el.lcdStatus.textContent ?? '',
+    text: el.lcdText.textContent ?? '',
+    time: el.lcdTime.textContent ?? '0:00',
+    shuffle: state?.shuffle ?? false,
+    repeat: rep === 2 ? 'one' : rep === 1 ? 'all' : 'off',
+    like: liked,
+  };
+}
+
+async function ensureCd3d() {
+  if (cd3d) return;
+  cd3dLoading ??= import('./cdplayer3d')
+    .then(({ CdPlayer3D }) => {
+      cd3d = new CdPlayer3D({ container: el.dm3d, onPress: on3dPress, read: readLcd });
+      if (discArtUrl) void cd3d.setArt(discArtUrl);
+      if (import.meta.env.DEV) (window as unknown as { __cd3d: CdPlayer3D }).__cd3d = cd3d;
+    })
+    .catch((err) => {
+      console.error('[3d]', err);
+      el.dm3d.innerHTML = '<p class="dm3d-msg">The 3D CD player needs WebGL, which this browser can\'t provide.</p>';
+    });
+  await cd3dLoading;
+}
+
 function setVariant(v: Variant) {
   screens.player.classList.toggle('variant-discman', v === 'discman');
+  if (v === 'discman') void ensureCd3d().then(() => cd3d?.start());
+  else cd3d?.stop();
   el.btnView.setAttribute('aria-label', v === 'discman' ? 'Switch to disc view' : 'Switch to CD player view');
   try {
     localStorage.setItem(VARIANT_KEY, v);
@@ -505,44 +558,53 @@ function previousLikeACdPlayer() {
 }
 
 /** Tap = skip; press and hold = scan through the song (5 s every 250 ms). */
-function holdToScan(btn: HTMLButtonElement, direction: 1 | -1, onTap: () => void) {
+function scanController(direction: 1 | -1, onTap: () => void) {
   let holdTimer = 0;
   let scanTimer = 0;
   let scanning = false;
   let target = 0;
-
-  const stop = (tapped: boolean) => {
-    clearTimeout(holdTimer);
-    clearInterval(scanTimer);
-    btn.classList.remove('held');
-    if (scanning) {
-      scanning = false;
-      if (state && player) void player.seek(Math.round(target));
-    } else if (tapped) onTap();
-  };
-
-  btn.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    btn.setPointerCapture(e.pointerId);
-    holdTimer = window.setTimeout(() => {
-      if (!state) return;
-      scanning = true;
-      btn.classList.add('held');
-      target = currentPos();
-      scanTimer = window.setInterval(() => {
+  return {
+    down() {
+      clearTimeout(holdTimer);
+      holdTimer = window.setTimeout(() => {
         if (!state) return;
-        target = Math.max(0, Math.min(state.duration - 1000, target + direction * 5000));
-        el.lcdTime.textContent = fmt(target);
-        if ('vibrate' in navigator) navigator.vibrate(4);
-      }, 250);
-    }, 450);
-  });
-  btn.addEventListener('pointerup', () => stop(true));
-  btn.addEventListener('pointercancel', () => stop(false));
-  // Keyboard users: Enter/Space fire click without pointer events.
-  btn.addEventListener('click', (e) => {
-    if (e.detail === 0) onTap();
-  });
+        scanning = true;
+        target = currentPos();
+        scanTimer = window.setInterval(() => {
+          if (!state) return;
+          target = Math.max(0, Math.min(state.duration - 1000, target + direction * 5000));
+          el.lcdTime.textContent = fmt(target);
+          if ('vibrate' in navigator) navigator.vibrate(4);
+        }, 250);
+      }, 450);
+    },
+    up(tapped = true) {
+      clearTimeout(holdTimer);
+      clearInterval(scanTimer);
+      if (scanning) {
+        scanning = false;
+        if (state && player) void player.seek(Math.round(target));
+      } else if (tapped) onTap();
+    },
+  };
+}
+
+const scanPrev = scanController(-1, previousLikeACdPlayer);
+const scanNext = scanController(1, () => void player?.nextTrack());
+
+function on3dPress(action: Action, phase: Phase) {
+  if (phase === 'down' && 'vibrate' in navigator) navigator.vibrate(8);
+  if (action === 'prev' || action === 'next') {
+    const c = action === 'prev' ? scanPrev : scanNext;
+    if (phase === 'down') c.down();
+    else c.up(phase === 'up');
+    return;
+  }
+  if (phase !== 'up') return;
+  if (action === 'play') void togglePlay();
+  else if (action === 'shuffle') void toggleShuffle();
+  else if (action === 'repeat') void cycleRepeat();
+  else if (action === 'like') void toggleLike();
 }
 
 function wireCdPlayer() {
@@ -553,15 +615,9 @@ function wireCdPlayer() {
   el.dmShuffle.addEventListener('click', () => void toggleShuffle());
   el.dmRepeat.addEventListener('click', () => void cycleRepeat());
   el.dmLike.addEventListener('click', () => void toggleLike());
-  holdToScan(el.dmPrev, -1, previousLikeACdPlayer);
-  holdToScan(el.dmNext, 1, () => void player?.nextTrack());
-
-  // A tiny buzz on each press, where the phone supports it (Android).
-  for (const b of document.querySelectorAll<HTMLButtonElement>('.dm-btn')) {
-    b.addEventListener('pointerdown', () => {
-      if ('vibrate' in navigator) navigator.vibrate(8);
-    });
-  }
+  // Hidden buttons (keyboard / screen reader): a click is a tap.
+  el.dmPrev.addEventListener('click', () => previousLikeACdPlayer());
+  el.dmNext.addEventListener('click', () => void player?.nextTrack());
   setVariant(savedVariant());
 }
 

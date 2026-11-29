@@ -123,10 +123,11 @@
       </div>
 
       <footer class="footer">
-        <span class="device" id="device-label">
+        <button class="device" id="device-label" type="button" aria-haspopup="dialog" disabled>
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><circle cx="12" cy="14" r="3"/><path d="M12 6h.01"/></svg>
           <span id="device-text">Disc Player</span>
-        </span>
+          <svg class="device-caret" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
         <button class="pill small" id="btn-here" type="button" hidden>Play here</button>
       </footer>
     </section>
@@ -161,6 +162,18 @@
     </header>
     <p class="sheet-status" id="library-status">Loading…</p>
     <ul class="playlist-grid" id="library-grid"></ul>
+  </section>
+
+  <!-- Device picker (Spotify app mode) -->
+  <section class="sheet" id="devices" role="dialog" aria-modal="true" aria-labelledby="devices-title" hidden>
+    <header class="sheet-head">
+      <h2 id="devices-title">Play on</h2>
+      <button class="icon-btn" id="btn-devices-close" type="button" aria-label="Close">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <p class="sheet-status" id="devices-status">Looking for devices…</p>
+    <ul class="device-list" id="devices-list"></ul>
   </section>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

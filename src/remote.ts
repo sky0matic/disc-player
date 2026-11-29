@@ -91,6 +91,9 @@ export const remote = {
   next: () => api('/me/player/next', { method: 'POST' }),
   previous: () => api('/me/player/previous', { method: 'POST' }),
   seek: (ms: number) => api(`/me/player/seek?${q({ position_ms: String(Math.max(0, Math.round(ms))) })}`, { method: 'PUT' }),
+  /** Move playback to another device (and optionally start it there). */
+  transfer: (deviceId: string, play: boolean) =>
+    api('/me/player', { method: 'PUT', body: JSON.stringify({ device_ids: [deviceId], play }) }),
   /** Start a playlist/album on a device. */
   playContext: (contextUri: string, deviceId?: string) =>
     api(`/me/player/play?${q({ device_id: deviceId })}`, { method: 'PUT', body: JSON.stringify({ context_uri: contextUri }) }),

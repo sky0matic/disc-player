@@ -36,6 +36,11 @@ const el = {
   libraryStatus: $('library-status'),
   btnLibraryClose: $<HTMLButtonElement>('btn-library-close'),
   sheetBackdrop: $('sheet-backdrop'),
+  devices: $('devices'),
+  devicesList: $('devices-list'),
+  devicesStatus: $('devices-status'),
+  btnDevicesClose: $<HTMLButtonElement>('btn-devices-close'),
+  deviceBtn: $<HTMLButtonElement>('device-label'),
   context: $('context-label'),
   disc: $<HTMLButtonElement>('disc'),
   discArts: [...document.querySelectorAll<HTMLElement>('.disc-art')],
@@ -133,7 +138,7 @@ let remoteDevice: Device | null = null;
 const ctl = {
   ready: () => (mode === 'here' ? player !== null : true),
   pause: () => (mode === 'here' ? player?.pause() : remote.pause().finally(pollSoon)),
-  resume: () => (mode === 'here' ? player?.resume() : remote.resume().finally(pollSoon)),
+  resume: () => (mode === 'here' ? player?.resume() : resumeRemote()),
   togglePlay: () => (mode === 'here' ? player?.togglePlay() : (state?.paused ?? true) ? ctl.resume() : ctl.pause()),
   next: () => (mode === 'here' ? player?.nextTrack() : remote.next().finally(pollSoon)),
   previous: () => (mode === 'here' ? player?.previousTrack() : remote.previous().finally(pollSoon)),
@@ -189,13 +194,50 @@ function setMode(m: Mode) {
   location.reload();
 }
 
-/** The device to start something on: this browser, or the phone's Spotify app. */
+// Which Spotify device to play on in "Spotify app" mode. Spotify itself resumes on the
+// *last active* device (e.g. a TV box), so we pick: the device chosen in the picker,
+// else this phone's Spotify app (a Smartphone), else whatever is active.
+const PREF_KEY = 'disc.device';
+function savedDeviceId(): string {
+  try {
+    return localStorage.getItem(PREF_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+function saveDeviceId(id: string) {
+  try {
+    localStorage.setItem(PREF_KEY, id);
+  } catch {
+    /* ignore */
+  }
+}
+
+async function preferredDevice(): Promise<Device | undefined> {
+  const devices = await listDevices();
+  const saved = savedDeviceId();
+  return (
+    devices.find((d) => d.id === saved) ??
+    devices.find((d) => d.type === 'Smartphone' && d.is_active) ??
+    devices.find((d) => d.type === 'Smartphone') ??
+    devices.find((d) => d.is_active) ??
+    devices[0]
+  );
+}
+
+/** The device to start something on: this browser, or the preferred Spotify device. */
 async function targetDevice(): Promise<string | undefined> {
   if (mode === 'here') return deviceId || undefined;
-  if (remoteDevice?.id) return remoteDevice.id;
-  const devices = await listDevices();
-  const pick = devices.find((d) => d.is_active) ?? devices.find((d) => d.type === 'Smartphone') ?? devices[0];
-  return pick?.id;
+  return (await preferredDevice())?.id;
+}
+
+/** Resume in "Spotify app" mode, on the preferred device (moving playback there if needed). */
+async function resumeRemote() {
+  const pick = await preferredDevice();
+  if (!pick) throw new Error('no device');
+  if (state && remoteDevice && remoteDevice.id !== pick.id) await remote.transfer(pick.id, true);
+  else await remote.resume(pick.id);
+  pollSoon();
 }
 
 const REPEAT_MODES = ['off', 'context', 'track'] as const;
@@ -657,8 +699,15 @@ async function togglePlay() {
   if (!state) {
     if (mode === 'here') return bringPlaybackHere(true);
     try {
-      await remote.resume(await targetDevice());
-      pollSoon();
+      await resumeRemote();
+    } catch {
+      toast('Open the Spotify app on this phone first, then try again.');
+    }
+    return;
+  }
+  if (mode === 'remote' && state.paused) {
+    try {
+      await resumeRemote();
     } catch {
       toast('Open the Spotify app on this phone first, then try again.');
     }
@@ -1031,6 +1080,7 @@ function wireMenu() {
     if (e.key !== 'Escape') return;
     if (!el.menu.hidden) openMenu(false);
     if (!el.library.hidden) openLibrary(false);
+    if (!el.devices.hidden) openDevices(false);
   });
 
   // Keep screen on
@@ -1045,6 +1095,81 @@ function wireMenu() {
     openMenu(false);
     void toggleFullscreen();
   });
+}
+
+// ---------- Device picker (Spotify app mode) ----------
+const DEVICE_ICON: Record<string, string> = {
+  Smartphone: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+  Computer: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  TV: '<rect x="2" y="5" width="20" height="13" rx="2"/><path d="M8 21h8"/>',
+  Speaker: '<rect x="6" y="2" width="12" height="20" rx="2"/><circle cx="12" cy="14" r="3"/><path d="M12 6h.01"/>',
+};
+
+function openDevices(open: boolean) {
+  el.devices.hidden = !open;
+  el.sheetBackdrop.hidden = !open;
+  if (open) {
+    el.btnDevicesClose.focus();
+    void loadDevices();
+  } else el.deviceBtn.focus();
+}
+
+async function loadDevices() {
+  el.devicesStatus.textContent = 'Looking for devices…';
+  el.devicesList.replaceChildren();
+  let devices: Device[] = [];
+  try {
+    devices = await listDevices();
+  } catch (err) {
+    el.devicesStatus.textContent = `Could not list devices (${apiErrorText(err) || 'network'}).`;
+    return;
+  }
+  el.devicesStatus.textContent = devices.length
+    ? ''
+    : 'No devices found. Open the Spotify app on this phone (or another device), then try again.';
+  const current = remoteDevice?.id ?? savedDeviceId();
+  el.devicesList.replaceChildren(
+    ...devices.map((d) => {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'device-row';
+      b.setAttribute('aria-current', String(d.id === current));
+      const icon = document.createElement('span');
+      icon.className = 'device-icon';
+      icon.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DEVICE_ICON[d.type] ?? DEVICE_ICON.Speaker}</svg>`;
+      const name = document.createElement('span');
+      name.className = 'device-name';
+      name.textContent = d.name;
+      const sub = document.createElement('span');
+      sub.className = 'device-sub';
+      sub.textContent = d.id === current ? 'Playing here' : d.type;
+      name.append(sub);
+      b.append(icon, name);
+      b.addEventListener('click', () => void chooseDevice(d));
+      li.append(b);
+      return li;
+    }),
+  );
+}
+
+async function chooseDevice(d: Device) {
+  saveDeviceId(d.id);
+  openDevices(false);
+  try {
+    await remote.transfer(d.id, !!state && !state.paused);
+    toast(`Playing on ${d.name}`);
+    pollSoon();
+  } catch (err) {
+    toast(`Could not switch to ${d.name} (${apiErrorText(err) || 'network'}).`);
+  }
+}
+
+function wireDevices() {
+  el.deviceBtn.disabled = mode !== 'remote';
+  el.deviceBtn.addEventListener('click', () => openDevices(true));
+  el.btnDevicesClose.addEventListener('click', () => openDevices(false));
+  el.sheetBackdrop.addEventListener('click', () => !el.devices.hidden && openDevices(false));
 }
 
 // ---------- Playlist picker ----------
@@ -1127,7 +1252,7 @@ async function playPlaylist(p: Playlist) {
 function wireLibrary() {
   el.btnLibrary.addEventListener('click', () => openLibrary(true));
   el.btnLibraryClose.addEventListener('click', () => openLibrary(false));
-  el.sheetBackdrop.addEventListener('click', () => openLibrary(false));
+  el.sheetBackdrop.addEventListener('click', () => !el.library.hidden && openLibrary(false));
 }
 
 // ---------- Boot ----------
@@ -1136,6 +1261,7 @@ async function init() {
   wireCdPlayer();
   wireMenu();
   wireLibrary();
+  wireDevices();
   requestAnimationFrame(tick);
 
   if (!hasClientId()) {

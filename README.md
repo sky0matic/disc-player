@@ -92,7 +92,9 @@ misbehaves inside the installed app on iPhone, log in once in Safari, then open 
   Spotify app on the same phone. The app then does the playing, so music keeps going in the
   background and the lock screen and notification are Spotify's own. This is the default on
   phones. Disc Player checks what's playing about every 1.5 s while it's open. *Open Spotify*
-  launches the app if nothing is playing.
+  launches the app if nothing is playing. Play starts on this phone's Spotify app, not on
+  whichever device was last active (a TV box, say). Tap *Playing on …* at the bottom to choose
+  another device; the choice is remembered.
 
 The choice is remembered per device.
 

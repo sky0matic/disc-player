@@ -1,0 +1,98 @@
+# Disc Player
+
+A minimal Spotify client built around the album art: the cover spins on a CD while the
+song plays, and the background takes the colour of the artwork, with a blurred copy of the
+cover behind everything.
+
+It uses Spotify's official **Web Playback SDK**, so the browser tab becomes a real Spotify
+Connect device ("Disc Player") on your account. **Spotify Premium is required.**
+
+## Setup (about 5 minutes)
+
+1. **Create a Spotify app** at <https://developer.spotify.com/dashboard> → *Create app*.
+   - Redirect URI: `http://127.0.0.1:5173/callback` (it must be `127.0.0.1`; Spotify no longer accepts `localhost`)
+   - APIs used: tick **Web API** and **Web Playback SDK**
+2. Copy the app's **Client ID**:
+   ```sh
+   cp .env.example .env.local
+   # then paste it after VITE_SPOTIFY_CLIENT_ID=
+   ```
+   No client secret is needed (it uses the PKCE flow).
+3. Run it:
+   ```sh
+   npm install
+   npm run dev
+   ```
+4. Open **http://127.0.0.1:5173**, click *Connect Spotify*, then *Start player*.
+
+Your app is in Development Mode, which is all you need for personal use. It allows up to 5
+users, and you are automatically one of them.
+
+## Using it
+
+| Action | How |
+|---|---|
+| Play / pause | Tap the disc, the play button, or press <kbd>Space</kbd> |
+| Previous / next | Buttons, <kbd>←</kbd> / <kbd>→</kbd>, or your keyboard's media keys |
+| Seek | Drag the progress bar |
+| Shuffle / repeat | Toggles; repeat cycles off → all → one |
+| Like | The heart adds or removes the song from Liked Songs |
+
+To pick what to play, use any Spotify app (phone, desktop) and choose **Disc Player** as the
+device. Playback controls work from both sides. If playback moves to another device, tap
+*Play here* to bring it back.
+
+The layout is a single column on phones and narrow windows. On wide screens (desktop, TV)
+the disc sits on the left and the song info on the right.
+
+## How it works
+
+```
+src/
+  auth.ts    PKCE login, token storage + auto-refresh
+  api.ts     Web API calls: transfer playback, shuffle, repeat, Liked Songs
+  color.ts   picks a background colour and an accent colour from the cover
+  main.ts    Web Playback SDK, UI state, progress, keyboard and media keys
+  style.css  the CD, the spin animation, the blurred background, responsive layout
+```
+
+- **Spinning:** a CSS animation on the cover. It is paused or running depending on the SDK's `paused` flag.
+- **Colours:** the 64 px cover is drawn on a canvas, its pixels are grouped by hue and
+  lightness, and the most dominant saturated colour wins. The background colour is kept dark
+  enough for white text; the accent is brightened so it stays readable on the background.
+  Both fade over about 0.9 s when the song changes.
+- **Liked Songs** uses the `/me/library` endpoints that replaced `/me/tracks` in Spotify's
+  February 2026 API changes.
+
+## Troubleshooting
+
+- **"This browser can't play Spotify"**: the SDK needs DRM (Widevine). Chrome, Edge and
+  Firefox all work. On Linux, Chromium builds without Widevine won't, and in Firefox DRM must
+  be enabled (Settings → *Play DRM-controlled content*).
+- **"INVALID_CLIENT: Invalid redirect URI"**: the redirect URI in the dashboard has to be
+  exactly `http://127.0.0.1:5173/callback`, and you have to open the app at `127.0.0.1`,
+  not `localhost`.
+- **Plain grey background instead of album colours**: the browser refused to let the page
+  read the cover's pixels (cross-origin). The console shows a `[color]` warning. Everything
+  else still works.
+- **Opening it from another machine on your network**: the login needs a secure context, so
+  plain `http://192.168.x.x` won't work. Use HTTPS (e.g. a reverse proxy), and add that URL
+  as a second redirect URI.
+
+## Hosted on GitHub Pages
+
+Every push to `main` builds the app and publishes it with `.github/workflows/pages.yml` at
+`https://<user>.github.io/<repo>/`. Add that exact address, trailing slash included, as a
+redirect URI in the Spotify dashboard. The hosted build comes back to the app's own address
+because Pages can't serve a `/callback` route. Set the repo variable `SPOTIFY_CLIENT_ID` to use
+a different Spotify app.
+
+## Building
+
+```sh
+npm run build     # type-check + production build into dist/
+npm run preview   # serve dist/ on http://127.0.0.1:5173
+```
+
+`dist/` is static. Host it anywhere over HTTPS and add `https://your-host/callback` as a
+redirect URI.

@@ -1,0 +1,377 @@
+import './style.css';
+import { getAccessToken, handleRedirect, hasClientId, isLoggedIn, login, logout } from './auth';
+import { spotify } from './api';
+import { extractPalette } from './color';
+
+// ---------- DOM ----------
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+const screens = {
+  login: $('screen-login'),
+  start: $('screen-start'),
+  player: $('screen-player'),
+};
+const el = {
+  loginText: $('login-text'),
+  btnLogin: $<HTMLButtonElement>('btn-login'),
+  startText: $('start-text'),
+  btnStart: $<HTMLButtonElement>('btn-start'),
+  btnLogout: $<HTMLButtonElement>('btn-logout'),
+  context: $('context-label'),
+  disc: $<HTMLButtonElement>('disc'),
+  discArt: $('disc-art'),
+  title: $('title'),
+  artist: $('artist'),
+  album: $('album'),
+  btnLike: $<HTMLButtonElement>('btn-like'),
+  seek: $<HTMLInputElement>('seek'),
+  tElapsed: $('t-elapsed'),
+  tDuration: $('t-duration'),
+  btnShuffle: $<HTMLButtonElement>('btn-shuffle'),
+  btnPrev: $<HTMLButtonElement>('btn-prev'),
+  btnPlay: $<HTMLButtonElement>('btn-play'),
+  btnNext: $<HTMLButtonElement>('btn-next'),
+  btnRepeat: $<HTMLButtonElement>('btn-repeat'),
+  device: $('device-label'),
+  deviceText: $('device-text'),
+  btnHere: $<HTMLButtonElement>('btn-here'),
+  toast: $('toast'),
+  bgArt: [...document.querySelectorAll<HTMLElement>('.bg-art')],
+};
+
+function show(name: keyof typeof screens) {
+  for (const [k, s] of Object.entries(screens)) s.hidden = k !== name;
+}
+
+let toastTimer = 0;
+function toast(msg: string) {
+  el.toast.textContent = msg;
+  el.toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => el.toast.classList.remove('show'), 3500);
+}
+
+const fmt = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+// ---------- State ----------
+let player: Spotify.Player | null = null;
+let deviceId = '';
+let state: Spotify.PlaybackState | null = null;
+let stateAt = 0; // performance.now() when `state` arrived
+let currentUri = '';
+let liked = false;
+let seeking = false;
+let bgLayer = 0;
+
+const REPEAT_MODES = ['off', 'context', 'track'] as const;
+const REPEAT_LABELS = ['Repeat: off', 'Repeat: all', 'Repeat: one'];
+
+// ---------- SDK ----------
+function loadSdk(): Promise<void> {
+  return new Promise((resolve) => {
+    if (window.Spotify) return resolve();
+    window.onSpotifyWebPlaybackSDKReady = () => resolve();
+    const s = document.createElement('script');
+    s.src = 'https://sdk.scdn.co/spotify-player.js';
+    s.async = true;
+    document.head.appendChild(s);
+  });
+}
+
+async function startSdk() {
+  show('start');
+  el.startText.textContent = 'Connecting to Spotify…';
+  el.btnStart.disabled = true;
+  await loadSdk();
+
+  player = new Spotify.Player({
+    name: 'Disc Player',
+    volume: 0.8,
+    getOAuthToken: (cb) => {
+      getAccessToken()
+        .then(cb)
+        .catch(() => toLogin('Your Spotify session expired. Connect again.'));
+    },
+  });
+
+  player.addListener('ready', ({ device_id }) => {
+    deviceId = device_id;
+    el.startText.textContent = 'Connected. Tap start to bring your music here.';
+    el.btnStart.disabled = false;
+  });
+  player.addListener('not_ready', () => toast('Player went offline — reconnecting…'));
+  player.addListener('initialization_error', ({ message }) => {
+    console.error(message);
+    el.startText.textContent =
+      "This browser can't play Spotify (it needs DRM / Widevine). Try Chrome, Edge or Firefox with DRM enabled.";
+  });
+  player.addListener('authentication_error', ({ message }) => {
+    console.error(message);
+    toLogin('Spotify rejected the login. Connect again.');
+  });
+  player.addListener('account_error', () => {
+    el.startText.textContent = 'Playback needs a Spotify Premium account.';
+  });
+  player.addListener('playback_error', ({ message }) => toast(`Playback error: ${message}`));
+  player.addListener('player_state_changed', onState);
+
+  const ok = await player.connect();
+  if (!ok) el.startText.textContent = 'Could not connect the player. Reload to try again.';
+}
+
+async function bringPlaybackHere(play: boolean) {
+  try {
+    await spotify.transferPlayback(deviceId, play);
+  } catch (err) {
+    console.warn(err);
+    toast('Could not move playback here. Start a song in any Spotify app first.');
+  }
+}
+
+// ---------- Rendering ----------
+function setAway(away: boolean) {
+  el.device.classList.toggle('away', away);
+  el.deviceText.textContent = away ? 'Not playing on this device' : 'Playing on Disc Player';
+  el.btnHere.hidden = !away;
+}
+
+function onState(s: Spotify.PlaybackState | null) {
+  state = s;
+  stateAt = performance.now();
+
+  if (!s) {
+    screens.player.classList.remove('playing');
+    setAway(true);
+    if (!currentUri) {
+      el.title.textContent = 'Nothing playing here';
+      el.artist.textContent = 'Start something in any Spotify app and pick “Disc Player”,';
+      el.album.textContent = 'or tap “Play here” to resume.';
+    }
+    updatePlayLabels(false);
+    return;
+  }
+
+  setAway(false);
+  const playing = !s.paused;
+  screens.player.classList.toggle('playing', playing);
+  updatePlayLabels(playing);
+
+  el.btnShuffle.setAttribute('aria-pressed', String(s.shuffle));
+  el.btnRepeat.setAttribute('aria-pressed', String(s.repeat_mode !== 0));
+  el.btnRepeat.dataset.mode = REPEAT_MODES[s.repeat_mode];
+  el.btnRepeat.setAttribute('aria-label', REPEAT_LABELS[s.repeat_mode]);
+  el.tDuration.textContent = fmt(s.duration);
+
+  const t = s.track_window.current_track;
+  if (t && t.uri !== currentUri) void onTrackChange(t, s);
+}
+
+function updatePlayLabels(playing: boolean) {
+  const label = playing ? 'Pause' : 'Play';
+  el.btnPlay.setAttribute('aria-label', label);
+  el.disc.setAttribute('aria-label', label);
+  if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+}
+
+async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState) {
+  currentUri = t.uri;
+  const artists = t.artists.map((a) => a.name).join(', ');
+  el.title.textContent = t.name;
+  el.artist.textContent = artists;
+  el.album.textContent = t.album.name;
+  el.context.textContent = s.context?.metadata?.name ? `Playing from ${s.context.metadata.name}` : 'Now playing';
+  document.title = `${t.name} · ${artists}`;
+
+  const images = [...t.album.images].sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
+  const large = images[0]?.url;
+  const small = images[images.length - 1]?.url;
+
+  if (large) {
+    el.discArt.style.backgroundImage = `url("${large}")`;
+    // Cross-fade the blurred background between the two layers.
+    const next = el.bgArt[bgLayer ^ 1];
+    next.style.backgroundImage = `url("${small ?? large}")`;
+    next.classList.add('on');
+    el.bgArt[bgLayer].classList.remove('on');
+    bgLayer ^= 1;
+  }
+
+  if (small) {
+    const palette = await extractPalette(small);
+    if (currentUri !== t.uri) return; // skipped again while we were working
+    document.documentElement.style.setProperty('--bg', palette.bg);
+    document.documentElement.style.setProperty('--accent', palette.accent);
+  }
+
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: t.name,
+      artist: artists,
+      album: t.album.name,
+      artwork: images.map((i) => ({ src: i.url, sizes: `${i.width ?? 300}x${i.height ?? 300}`, type: 'image/jpeg' })),
+    });
+  }
+
+  setLiked(false);
+  try {
+    const saved = await spotify.isSaved(t.uri);
+    if (currentUri === t.uri) setLiked(saved);
+  } catch (err) {
+    console.warn('[like] could not check library', err);
+  }
+}
+
+function setLiked(v: boolean) {
+  liked = v;
+  el.btnLike.setAttribute('aria-pressed', String(v));
+  el.btnLike.setAttribute('aria-label', v ? 'Remove from Liked Songs' : 'Save to Liked Songs');
+}
+
+// Smooth progress between SDK events.
+let lastSecond = -1;
+function tick() {
+  if (state && !seeking && state.duration > 0) {
+    const pos = Math.min(state.duration, state.paused ? state.position : state.position + (performance.now() - stateAt));
+    const ratio = pos / state.duration;
+    el.seek.value = String(Math.round(ratio * 1000));
+    el.seek.style.setProperty('--pct', `${(ratio * 100).toFixed(2)}%`);
+    const sec = Math.floor(pos / 1000);
+    if (sec !== lastSecond) {
+      lastSecond = sec;
+      el.tElapsed.textContent = fmt(pos);
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
+// ---------- Actions ----------
+async function togglePlay() {
+  if (!player) return;
+  if (!state) return bringPlaybackHere(true);
+  await player.togglePlay();
+}
+
+async function cycleRepeat() {
+  if (!state) return;
+  const next = REPEAT_MODES[(state.repeat_mode + 1) % 3];
+  try {
+    await spotify.setRepeat(next, deviceId);
+  } catch {
+    toast('Could not change repeat.');
+  }
+}
+
+async function toggleShuffle() {
+  if (!state) return;
+  try {
+    await spotify.setShuffle(!state.shuffle, deviceId);
+  } catch {
+    toast('Could not change shuffle.');
+  }
+}
+
+async function toggleLike() {
+  if (!currentUri) return;
+  const uri = currentUri;
+  const want = !liked;
+  setLiked(want); // optimistic
+  try {
+    await (want ? spotify.save(uri) : spotify.unsave(uri));
+    toast(want ? 'Added to Liked Songs' : 'Removed from Liked Songs');
+  } catch (err) {
+    console.warn(err);
+    if (currentUri === uri) setLiked(!want);
+    toast('Could not update Liked Songs.');
+  }
+}
+
+function toLogin(message?: string) {
+  player?.disconnect();
+  player = null;
+  logout();
+  el.loginText.textContent = message ?? 'Your Spotify, on a spinning disc.';
+  show('login');
+}
+
+function wire() {
+  el.btnLogin.addEventListener('click', () => void login());
+  el.btnLogout.addEventListener('click', () => toLogin());
+
+  el.btnStart.addEventListener('click', async () => {
+    if (!player) return;
+    await player.activateElement(); // unlocks audio on browsers that need a user gesture
+    show('player');
+    await bringPlaybackHere(false);
+  });
+
+  el.disc.addEventListener('click', () => void togglePlay());
+  el.btnPlay.addEventListener('click', () => void togglePlay());
+  el.btnPrev.addEventListener('click', () => void player?.previousTrack());
+  el.btnNext.addEventListener('click', () => void player?.nextTrack());
+  el.btnShuffle.addEventListener('click', () => void toggleShuffle());
+  el.btnRepeat.addEventListener('click', () => void cycleRepeat());
+  el.btnLike.addEventListener('click', () => void toggleLike());
+  el.btnHere.addEventListener('click', () => void bringPlaybackHere(true));
+
+  el.seek.addEventListener('input', () => {
+    seeking = true;
+    const ratio = Number(el.seek.value) / 1000;
+    el.seek.style.setProperty('--pct', `${(ratio * 100).toFixed(2)}%`);
+    if (state) el.tElapsed.textContent = fmt(ratio * state.duration);
+  });
+  el.seek.addEventListener('change', async () => {
+    if (state && player) await player.seek(Math.round((Number(el.seek.value) / 1000) * state.duration));
+    seeking = false;
+  });
+
+  // Keyboard: Space = play/pause, ←/→ = previous/next (when nothing else has focus).
+  window.addEventListener('keydown', (e) => {
+    if (screens.player.hidden) return;
+    const t = e.target as HTMLElement;
+    if (t !== document.body) return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      void togglePlay();
+    } else if (e.code === 'ArrowRight') void player?.nextTrack();
+    else if (e.code === 'ArrowLeft') void player?.previousTrack();
+  });
+
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.setActionHandler('play', () => void player?.resume());
+    navigator.mediaSession.setActionHandler('pause', () => void player?.pause());
+    navigator.mediaSession.setActionHandler('nexttrack', () => void player?.nextTrack());
+    navigator.mediaSession.setActionHandler('previoustrack', () => void player?.previousTrack());
+  }
+}
+
+// ---------- Boot ----------
+async function init() {
+  wire();
+  requestAnimationFrame(tick);
+
+  if (!hasClientId()) {
+    el.loginText.innerHTML = 'Add your Spotify Client ID to <code>.env.local</code>, then restart the dev server.';
+    el.btnLogin.disabled = true;
+    show('login');
+    return;
+  }
+
+  try {
+    const err = await handleRedirect();
+    if (err) toast(err);
+  } catch (e) {
+    console.error(e);
+    toast('Login failed. Check the redirect URI in your Spotify app settings.');
+  }
+
+  if (!isLoggedIn()) {
+    show('login');
+    return;
+  }
+  await startSdk();
+}
+
+void init();

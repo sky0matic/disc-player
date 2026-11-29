@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0E0D12" />
+  <title>Disc Player</title>
+  <link rel="icon" href="/disc.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <!-- Background: album colour + blurred cover (two layers so covers cross-fade) + readability shade -->
+  <div class="bg" aria-hidden="true">
+    <div class="bg-color"></div>
+    <div class="bg-art" data-layer="0"></div>
+    <div class="bg-art" data-layer="1"></div>
+    <div class="bg-shade"></div>
+  </div>
+
+  <main class="app">
+    <!-- Not configured / logged out -->
+    <section class="screen screen-center" id="screen-login" hidden>
+      <div class="hero-disc" aria-hidden="true"></div>
+      <h1>Disc Player</h1>
+      <p class="lede" id="login-text">Your Spotify, on a spinning disc.</p>
+      <button class="pill" id="btn-login" type="button">Connect Spotify</button>
+    </section>
+
+    <!-- Logged in; waiting for a user gesture so the browser allows audio -->
+    <section class="screen screen-center" id="screen-start" hidden>
+      <div class="hero-disc" aria-hidden="true"></div>
+      <h1>Ready when you are</h1>
+      <p class="lede" id="start-text">Connecting to Spotify…</p>
+      <button class="pill" id="btn-start" type="button" disabled>Start player</button>
+    </section>
+
+    <!-- Player -->
+    <section class="screen screen-player" id="screen-player" hidden>
+      <header class="topbar">
+        <span class="eyebrow" id="context-label">Now playing</span>
+        <button class="icon-btn" id="btn-logout" type="button" aria-label="Log out" title="Log out">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+        </button>
+      </header>
+
+      <div class="disc-wrap">
+        <button class="disc" id="disc" type="button" aria-label="Play">
+          <span class="disc-art" id="disc-art"></span>
+          <span class="disc-sheen" aria-hidden="true"></span>
+          <span class="disc-ring" aria-hidden="true"></span>
+          <span class="disc-hole" aria-hidden="true"></span>
+        </button>
+      </div>
+
+      <div class="meta">
+        <div class="meta-text">
+          <h1 class="title" id="title">—</h1>
+          <p class="artist" id="artist"></p>
+          <p class="album" id="album"></p>
+        </div>
+        <button class="icon-btn like" id="btn-like" type="button" aria-label="Save to Liked Songs" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="26" height="26" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>
+        </button>
+      </div>
+
+      <div class="progress">
+        <label class="sr-only" for="seek">Seek</label>
+        <input id="seek" type="range" min="0" max="1000" value="0" step="1" />
+        <div class="times"><span id="t-elapsed">0:00</span><span id="t-duration">0:00</span></div>
+      </div>
+
+      <div class="controls">
+        <button class="icon-btn toggle" id="btn-shuffle" type="button" aria-label="Shuffle" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>
+        </button>
+        <button class="icon-btn big" id="btn-prev" type="button" aria-label="Previous track">
+          <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M19 20L9 12l10-8v16z"/><rect x="5" y="4" width="2.5" height="16" rx="1"/></svg>
+        </button>
+        <button class="play" id="btn-play" type="button" aria-label="Play">
+          <svg class="i-play" viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8V4z"/></svg>
+          <svg class="i-pause" viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+        </button>
+        <button class="icon-btn big" id="btn-next" type="button" aria-label="Next track">
+          <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M5 4l10 8-10 8V4z"/><rect x="16.5" y="4" width="2.5" height="16" rx="1"/></svg>
+        </button>
+        <button class="icon-btn toggle" id="btn-repeat" type="button" aria-label="Repeat: off" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+          <span class="repeat-one" aria-hidden="true">1</span>
+        </button>
+      </div>
+
+      <footer class="footer">
+        <span class="device" id="device-label">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><circle cx="12" cy="14" r="3"/><path d="M12 6h.01"/></svg>
+          <span id="device-text">Disc Player</span>
+        </span>
+        <button class="pill small" id="btn-here" type="button" hidden>Play here</button>
+      </footer>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

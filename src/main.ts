@@ -3,7 +3,7 @@ import { getAccessToken, handleRedirect, hasClientId, isLoggedIn, login, logout 
 import { ApiError, apiErrorText, spotify } from './api';
 import { extractPalette } from './color';
 import { keepAlive, primeKeepAlive, reclaimMediaSession } from './media';
-import { type Device, type Playlist, fetchPlaylists, fetchRemoteState, listDevices, remote } from './remote';
+import { type Device, type Playlist, fetchNextImages, fetchPlaylists, fetchRemoteState, listDevices, remote } from './remote';
 import { fullscreenSupported, isFullscreen, savedKeepOn, setKeepOn, toggleFullscreen, wakeLockSupported } from './screen';
 
 // ---------- DOM ----------
@@ -156,8 +156,8 @@ async function poll() {
     }
   }
   // Check again soon, and right when the current song should end.
-  let next = 1500;
-  if (state && !state.paused) next = Math.min(next, Math.max(300, state.duration - currentPos() + 300));
+  let next = state && !state.paused ? 1000 : 1500;
+  if (state && !state.paused) next = Math.min(next, Math.max(250, state.duration - currentPos() + 250));
   pollTimer = window.setTimeout(poll, next);
 }
 function pollSoon() {
@@ -440,11 +440,15 @@ async function releaseHold() {
 }
 
 /** Put a new album on the disc; with a little disc-change animation when the album changed. */
-async function changeDisc(url: string, animate: boolean) {
+let pendingReady: Promise<void> = Promise.resolve();
+
+async function changeDisc(url: string, animate: boolean, ready: Promise<void> = preload(url)) {
   pendingArt = url;
+  pendingReady = ready;
   if (swapping) return; // the running swap picks up pendingArt and releases the hold
   if (!animate || reducedMotion || screens.player.hidden || document.visibilityState !== 'visible') {
-    setDiscArt(url);
+    await ready;
+    if (pendingArt === url) setDiscArt(url);
     await releaseHold();
     return;
   }
@@ -467,17 +471,30 @@ async function swapOnDisc() {
       { transform: 'translateX(0) rotate(0deg)', opacity: 1 },
       { transform: 'translateX(70vw) rotate(200deg)', opacity: 0 },
     ],
-    { duration: 380, easing: 'cubic-bezier(0.5, 0, 0.75, 0)', fill: 'forwards' },
+    { duration: 300, easing: 'cubic-bezier(0.5, 0, 0.75, 0)', fill: 'forwards' },
   ).finished;
+  // The new cover has been loading while the old disc rolled away; usually it's ready.
+  await Promise.race([pendingReady, new Promise((r) => setTimeout(r, 1500))]);
   setDiscArt(pendingArt);
   await d.animate(
     [
       { transform: 'translateX(-70vw) rotate(-200deg)', opacity: 0 },
       { transform: 'translateX(0) rotate(0deg)', opacity: 1 },
     ],
-    { duration: 560, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' },
+    { duration: 460, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' },
   ).finished;
   d.getAnimations().forEach((a) => a.cancel());
+}
+
+/** Load the next song's cover ahead of time, so the next disc change has it ready. */
+async function prefetchNextCover(s?: Spotify.PlaybackState) {
+  try {
+    const next = s?.track_window.next_tracks?.[0]?.album.images ?? (mode === 'remote' ? await fetchNextImages() : undefined);
+    const url = [...(next ?? [])].sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]?.url;
+    if (url) await preload(url);
+  } catch {
+    /* only an optimisation */
+  }
 }
 
 /** Overlay: just put the new cover on the disc (rolling discs on an album change). */
@@ -485,8 +502,8 @@ async function overlayTrackChange(t: Spotify.Track, animate: boolean) {
   currentUri = t.uri;
   const large = [...t.album.images].sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]?.url;
   if (!large) return;
-  await preload(large);
-  if (currentUri === t.uri) void changeDisc(large, animate);
+  void changeDisc(large, animate);
+  void prefetchNextCover();
 }
 
 /** Song info + cover for the phone's media notification / lock screen. */
@@ -532,16 +549,13 @@ async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState, animate
   const large = images[0]?.url;
   const small = images[images.length - 1]?.url;
 
-  // Load + decode the cover and work out the colours *before* touching the page,
-  // so the swap is one cheap change instead of a decode in the middle of a frame.
-  const [, palette] = await Promise.all([
-    large ? preload(large) : Promise.resolve(),
-    small ? extractPalette(small) : Promise.resolve(null),
-  ]);
-  if (currentUri !== t.uri) return; // skipped again while we were working
-
+  // Start the disc change right away (the cover loads during the roll-out); the
+  // colours and background are worked out alongside and applied a bit later.
   if (large) void changeDisc(large, animate);
-  else releaseHold();
+  else void releaseHold();
+  void prefetchNextCover(s);
+  const palette = small ? await extractPalette(small) : null;
+  if (currentUri !== t.uri) return; // skipped again while we were working
   const backdrop = palette?.backdrop ?? small ?? large;
   // The new song's first second is when Spotify's player is busiest, so the
   // full-screen background change waits until things have settled.

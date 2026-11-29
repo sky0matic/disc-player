@@ -120,3 +120,9 @@ export async function fetchPlaylists(): Promise<Playlist[]> {
   }
   return out;
 }
+
+/** Cover images of the next song in the queue (for preloading). */
+export async function fetchNextImages(): Promise<{ url: string; width?: number; height?: number }[] | undefined> {
+  const r = await api<{ queue: { album?: { images: { url: string; width: number | null; height: number | null }[] } }[] }>('/me/player/queue');
+  return r?.queue?.[0]?.album?.images.map((i) => ({ url: i.url, width: i.width ?? undefined, height: i.height ?? undefined }));
+}

@@ -359,6 +359,12 @@ async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState, animate
   if (large) void changeDisc(large, animate);
   else releaseHold();
   const backdrop = palette?.backdrop ?? small ?? large;
+  // The new song's first second is when Spotify's player is busiest, so the
+  // full-screen background change waits until things have settled.
+  await new Promise((r) => setTimeout(r, animate ? 1800 : 700));
+  if (currentUri !== t.uri) return;
+  await new Promise((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(null), { timeout: 600 }) : setTimeout(r, 0)));
+  if (currentUri !== t.uri) return;
   if (backdrop) {
     // Cross-fade the blurred background between the two layers.
     const next = el.bgArt[bgLayer ^ 1];
@@ -414,14 +420,33 @@ function setLiked(v: boolean) {
 }
 
 // Disc rotation: 33⅓ RPM, with a short spin-up on play and a longer coast-down on pause.
+// The turning itself is a Web Animation, which the browser runs off the main thread,
+// so the disc keeps spinning smoothly even when the page is busy (e.g. while Spotify
+// sets up the next song). Each frame we only ease its playbackRate between 0 and 1.
 const RPM = 100 / 3;
+const TURN_MS = 60_000 / RPM; // 1.8 s per turn
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const TOP_SPEED = ((RPM * 360) / 60_000) * (reducedMotion ? 0.25 : 1); // degrees per ms
+const MAX_RATE = reducedMotion ? 0.25 : 1;
 const SPIN_UP_MS = 700;
 const SPIN_DOWN_MS = 1400;
-let angle = 0;
-let speed = 0;
+let rate = 0;
+let appliedRate = -1;
 let lastFrame = performance.now();
+let spinAnims: Animation[] = [];
+
+function spinAnimations(): Animation[] {
+  if (spinAnims.length === 0) {
+    spinAnims = el.discArts.map((art) => {
+      const a = art.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], {
+        duration: TURN_MS,
+        iterations: Infinity,
+      });
+      a.playbackRate = 0;
+      return a;
+    });
+  }
+  return spinAnims;
+}
 
 function spinDisc(now: number) {
   const dt = Math.min(100, now - lastFrame); // clamp after the tab was in the background
@@ -430,15 +455,25 @@ function spinDisc(now: number) {
   // the disc for a real pause: one we asked for, or one that lasts over 0.5 s.
   const blip = state?.paused && now - pausedAt < 500 && now - userPausedAt > 1000;
   const playing = state !== null && (!state.paused || !!blip);
-  const target = playing ? TOP_SPEED : 0;
+  const target = playing ? MAX_RATE : 0;
   const tau = playing ? SPIN_UP_MS / 3 : SPIN_DOWN_MS / 3; // ~95% of the way in SPIN_*_MS
-  speed += (target - speed) * (1 - Math.exp(-dt / tau));
-  if (!playing && speed < TOP_SPEED * 0.002) speed = 0;
-  if (speed === 0) return;
-  angle = (angle + speed * dt) % 360;
-  const t = `rotate(${angle.toFixed(2)}deg)`;
-  for (const art of el.discArts) art.style.transform = t;
-  cd3d?.setAngle((angle * Math.PI) / 180);
+  rate += (target - rate) * (1 - Math.exp(-dt / tau));
+  if (!playing && rate < 0.002) rate = 0;
+  if (playing && MAX_RATE - rate < 0.002) rate = MAX_RATE;
+
+  const anims = spinAnimations();
+  // Only touch the animation when the rate really changed (keeps it on the compositor).
+  if (Math.abs(rate - appliedRate) > 0.004 || (rate === 0 && appliedRate !== 0) || (rate === MAX_RATE && appliedRate !== MAX_RATE)) {
+    appliedRate = rate;
+    for (const a of anims) {
+      if (typeof a.updatePlaybackRate === 'function') a.updatePlaybackRate(rate);
+      else a.playbackRate = rate;
+    }
+  }
+  if (cd3d && anims[0]) {
+    const t = Number(anims[0].currentTime ?? 0);
+    cd3d.setAngle(((t % TURN_MS) / TURN_MS) * Math.PI * 2);
+  }
 }
 
 /** Current playback position in ms, extrapolated between SDK events. */

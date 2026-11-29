@@ -143,6 +143,11 @@ export class CdPlayer3D {
     if (this.running) return;
     this.running = true;
     this.renderer.setAnimationLoop((t) => this.frame(t));
+    if (this.pendingArtUrl) {
+      const u = this.pendingArtUrl;
+      this.pendingArtUrl = '';
+      void this.setArt(u);
+    }
   }
 
   stop() {
@@ -162,8 +167,14 @@ export class CdPlayer3D {
     this.cdGroup.rotation.y = -rad;
   }
 
+  private pendingArtUrl = '';
+
   async setArt(url: string) {
     if (url === this.artUrl) return;
+    if (!this.running) {
+      this.pendingArtUrl = url; // applied when the view is shown
+      return;
+    }
     this.artUrl = url;
     const img = await loadImage(url).catch(() => null);
     if (this.artUrl === url) this.drawCd(img);

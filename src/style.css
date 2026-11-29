@@ -123,7 +123,7 @@ button { font: inherit; color: inherit; }
   inset: 0;
   background: linear-gradient(160deg, #ff8a4c, #d6336c 52%, #3b1e6e);
   background-size: cover; background-position: center;
-  will-change: transform; /* rotated from main.ts so it can spin up / coast down */
+  will-change: transform; /* spun by a Web Animation (main.ts): runs on the compositor */
   /* Real CD proportions (120 mm disc): print stops at the 46 mm silver band and
      ~1 mm before the edge. Percentages are of the radius (closest-side). */
   -webkit-mask: radial-gradient(circle closest-side, transparent 27.6%, #000 27.9%, #000 98.4%, transparent 98.7%);

@@ -125,8 +125,8 @@ button { font: inherit; color: inherit; }
   will-change: transform; /* rotated from main.ts so it can spin up / coast down */
   /* Real CD proportions (120 mm disc): print stops at the 46 mm silver band and
      ~1 mm before the edge. Percentages are of the radius (closest-side). */
-  -webkit-mask: radial-gradient(circle closest-side, transparent 38%, #000 38.3%, #000 98.4%, transparent 98.7%);
-  mask: radial-gradient(circle closest-side, transparent 38%, #000 38.3%, #000 98.4%, transparent 98.7%);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 27.6%, #000 27.9%, #000 98.4%, transparent 98.7%);
+  mask: radial-gradient(circle closest-side, transparent 27.6%, #000 27.9%, #000 98.4%, transparent 98.7%);
 }
 .disc-sheen {
   inset: 0;
@@ -135,12 +135,13 @@ button { font: inherit; color: inherit; }
     rgba(255,255,255,0) 160deg, rgba(122,255,214,0.18) 220deg, rgba(255,255,255,0) 280deg,
     rgba(255,138,200,0.2) 330deg, rgba(122,162,255,0.22));
   mix-blend-mode: screen;
-  -webkit-mask: radial-gradient(circle closest-side, transparent 38%, #000 38.3%);
-  mask: radial-gradient(circle closest-side, transparent 38%, #000 38.3%);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 27.6%, #000 27.9%);
+  mask: radial-gradient(circle closest-side, transparent 27.6%, #000 27.9%);
 }
-/* Silver band (33–46 mm): mirrored aluminium catching the light. */
+/* Silver band (33–46 mm): a see-through metallic tint, so the art still shows under it. */
 .disc-ring {
   inset: 0;
+  opacity: 0.32;
   background: conic-gradient(from 200deg,
     #8e939c, #e9ecf1 40deg, #9ea3ab 85deg, #5f646c 140deg, #c9cdd4 200deg,
     #f4f6f9 235deg, #8a8f98 290deg, #b9bdc4 330deg, #8e939c);

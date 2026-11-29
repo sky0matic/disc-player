@@ -54,7 +54,10 @@ loads only when you open this view.
 - An inline remote on a cable, with an LCD showing PLAY/PAUSE, time, SHUF/REP/REP1/♥ and a
   scrolling song · artist · album line.
 - When the album changes, the lid hinges open, the old CD slides out, the new one (printed with
-  the cover) slides in and the lid closes.
+  the cover) slides in and the lid closes. Playback waits, with the LCD showing READING,
+  until the disc is in and the motor has spun up.
+- Synthesized sound effects (Web Audio, `src/sfx.ts`, no audio files): lid latch and snap,
+  CD sliding out and in, the click onto the spindle, motor spin-up, and key clicks.
 - Hidden HTML buttons mirror the keys, so the view works with a keyboard or screen reader.
 
 - **◀◀ / ▶▶**: tap to skip. Hold to scan through the song 5 s at a time, and release to jump there.

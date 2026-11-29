@@ -4,6 +4,7 @@
 // LCD/toggle state from the app every frame.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { sfxCdSlide, sfxKey, sfxLidClose, sfxLidOpen } from './sfx';
 
 export type Action = 'prev' | 'next' | 'play' | 'shuffle' | 'repeat' | 'like';
 export type Phase = 'down' | 'up' | 'cancel';
@@ -171,8 +172,10 @@ export class CdPlayer3D {
   /** Lid opens, old CD out, `midpoint` swaps the art, new CD in, lid closes. */
   async swapDisc(midpoint: () => void) {
     const lidOpen = -1.2;
+    sfxLidOpen();
     await this.tween(420, (t) => (this.lidPivot.rotation.x = lidOpen * easeOut(t)));
     const g = this.cdGroup;
+    sfxCdSlide('out');
     await this.tween(340, (t) => {
       const e = easeIn(t);
       g.position.set(10 * e, 2.0 + 2.2 * Math.sin(e * Math.PI * 0.5), -1.5 * e);
@@ -180,6 +183,7 @@ export class CdPlayer3D {
     });
     midpoint();
     await new Promise((r) => setTimeout(r, 60));
+    sfxCdSlide('in');
     await this.tween(420, (t) => {
       const e = 1 - easeOut(t);
       g.position.set(-10 * e, 2.0 + 2.2 * Math.sin(e * Math.PI * 0.5), -1.5 * e);
@@ -189,6 +193,7 @@ export class CdPlayer3D {
     this.cdMat.opacity = 1;
     await this.tween(340, (t) => (this.lidPivot.rotation.x = lidOpen * (1 - easeInOut(t))));
     this.lidPivot.rotation.x = 0;
+    sfxLidClose();
   }
 
   // ---------- scene ----------
@@ -204,16 +209,14 @@ export class CdPlayer3D {
       clearcoatRoughness: 0.14,
     });
     const teal = new THREE.MeshPhysicalMaterial({
-      color: 0x0f6f7e,
-      roughness: 0.08,
+      color: 0x04505c,
+      roughness: 0.16,
       metalness: 0.0,
       clearcoat: 1,
-      clearcoatRoughness: 0.03,
-      sheen: 0.35,
-      sheenColor: new THREE.Color(0x6fd6df),
-      sheenRoughness: 0.4,
-      emissive: new THREE.Color(0x032a31),
-      emissiveIntensity: 0.6,
+      clearcoatRoughness: 0.05,
+      envMapIntensity: 0.45,
+      emissive: new THREE.Color(0x01262c),
+      emissiveIntensity: 0.35,
     });
     const chrome = new THREE.MeshStandardMaterial({ color: 0xe4e6ea, metalness: 1, roughness: 0.18 });
     const rubber = new THREE.MeshStandardMaterial({ color: 0x151517, roughness: 0.55, metalness: 0.1 });
@@ -384,11 +387,11 @@ export class CdPlayer3D {
     const plugEnd = jackBase.clone().addScaledVector(jackDir, 1.15);
     const curve = new THREE.CatmullRomCurve3([
       plugEnd,
-      plugEnd.clone().addScaledVector(jackDir, 1.2).setY(0.8),
-      new THREE.Vector3(9.4, 0.3, -2.5),
-      new THREE.Vector3(9.6, 0.2, 4.5),
-      new THREE.Vector3(7.6, 0.25, 9.6),
-      new THREE.Vector3(5.2, 0.45, 10.6),
+      plugEnd.clone().addScaledVector(jackDir, 0.7).setY(0.8),
+      new THREE.Vector3(7.9, 0.3, -2.8),
+      new THREE.Vector3(8.0, 0.2, 3.5),
+      new THREE.Vector3(6.6, 0.25, 8.6),
+      new THREE.Vector3(5.2, 0.45, 10.4),
     ]);
     const cable = new THREE.Mesh(new THREE.TubeGeometry(curve, 220, 0.11, 12), rubber);
     cable.castShadow = true;
@@ -661,13 +664,13 @@ export class CdPlayer3D {
     this.renderer.domElement.style.height = `${h}px`;
     this.camera.aspect = w / h;
     // Frame the player + remote: three-quarter top view, fitted to the box.
-    const target = new THREE.Vector3(1.4, 0.6, 2.2);
+    const target = new THREE.Vector3(0.9, 0.6, 2.4);
     const dir = new THREE.Vector3(0, Math.sin(1.08), Math.cos(1.08));
-    const needW = 18.5;
-    const needH = 20.5 * Math.sin(1.08) + 2.5;
+    const needW = 15.4;
+    const needH = 18.8 * Math.sin(1.08) + 2.2;
     const vfov = THREE.MathUtils.degToRad(this.camera.fov);
     const hfov = 2 * Math.atan(Math.tan(vfov / 2) * this.camera.aspect);
-    const dist = Math.max(needH / 2 / Math.tan(vfov / 2), needW / 2 / Math.tan(hfov / 2)) * 1.04;
+    const dist = Math.max(needH / 2 / Math.tan(vfov / 2), needW / 2 / Math.tan(hfov / 2)) * 1.01;
     this.camera.position.copy(target).addScaledVector(dir, dist);
     this.camera.lookAt(target);
     this.camera.updateProjectionMatrix();
@@ -692,6 +695,7 @@ export class CdPlayer3D {
       el.setPointerCapture(e.pointerId);
       this.pressed = k;
       k.down = true;
+      sfxKey();
       this.opts.onPress(k.action, 'down');
     });
     const release = (phase: Phase) => {

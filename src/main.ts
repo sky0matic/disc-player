@@ -3,6 +3,7 @@ import { getAccessToken, handleRedirect, hasClientId, isLoggedIn, login, logout 
 import { ApiError, spotify } from './api';
 import { extractPalette } from './color';
 import type { Action, CdPlayer3D, LcdState, Phase } from './cdplayer3d';
+import { sfxSpinUp, unlockSfx } from './sfx';
 
 // ---------- DOM ----------
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -235,6 +236,7 @@ function setDiscArt(url: string) {
 }
 
 let swapping = false;
+let readingDisc = false; // LCD shows READING while the disc is changed
 let pendingArt = '';
 
 /** Put a new album on the disc; with a little disc-change animation when the album changed. */
@@ -243,13 +245,29 @@ async function changeDisc(url: string, animate: boolean) {
   if (swapping) return; // the running swap picks up pendingArt at its midpoint
   if (!animate || reducedMotion || screens.player.hidden) return setDiscArt(url);
   swapping = true;
+  const inCdPlayer = screens.player.classList.contains('variant-discman');
+  // Don't let the new song play while the disc is being changed.
+  const wasPlaying = !!state && !state.paused;
+  if (wasPlaying && player) {
+    userPausedAt = performance.now();
+    void player.pause();
+  }
+  readingDisc = true;
   try {
-    if (screens.player.classList.contains('variant-discman')) await swapInCdPlayer();
+    if (inCdPlayer) await swapInCdPlayer();
     else await swapOnDisc();
   } finally {
     swapping = false;
     setDiscArt(pendingArt);
   }
+  if (wasPlaying && player) {
+    if (inCdPlayer) {
+      sfxSpinUp();
+      await new Promise((r) => setTimeout(r, 450)); // motor spins up, laser finds track 1
+    }
+    void player.resume();
+  }
+  readingDisc = false;
 }
 
 /** Main view: the old disc rolls off to the left, the new one rolls in from the right. */
@@ -507,7 +525,7 @@ let cd3dLoading: Promise<void> | null = null;
 function readLcd(): LcdState {
   const rep = state?.repeat_mode ?? 0;
   return {
-    status: el.lcdStatus.textContent ?? '',
+    status: readingDisc ? 'READING' : (el.lcdStatus.textContent ?? ''),
     text: el.lcdText.textContent ?? '',
     time: el.lcdTime.textContent ?? '0:00',
     shuffle: state?.shuffle ?? false,
@@ -633,7 +651,9 @@ function wire() {
   el.btnLogin.addEventListener('click', () => void login());
   el.btnLogout.addEventListener('click', () => toLogin());
 
+  window.addEventListener('pointerdown', unlockSfx, { once: true });
   el.btnStart.addEventListener('click', async () => {
+    unlockSfx();
     if (!player) return;
     await player.activateElement(); // unlocks audio on browsers that need a user gesture
     show('player');

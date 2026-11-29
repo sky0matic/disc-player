@@ -78,7 +78,9 @@ export function keepAlive(playing: boolean) {
  */
 export function reclaimMediaSession(delay = 400) {
   window.setTimeout(() => {
-    if (!wantPlaying || !audio) return;
+    // Never in the background: pausing our track there can make the browser treat the
+    // app as no longer playing (and stop or freeze it).
+    if (!wantPlaying || !audio || document.visibilityState !== 'visible') return;
     audio.pause();
     window.setTimeout(() => {
       if (wantPlaying && audio) void audio.play().catch(() => undefined);

@@ -78,6 +78,7 @@ const fmt = (ms: number) => {
 };
 
 // ---------- State ----------
+const VOLUME = 0.8;
 let player: Spotify.Player | null = null;
 let deviceId = '';
 let state: Spotify.PlaybackState | null = null;
@@ -116,7 +117,7 @@ async function startSdk() {
 
   player = new Spotify.Player({
     name: 'Disc Player',
-    volume: 0.8,
+    volume: VOLUME,
     getOAuthToken: (cb) => {
       getAccessToken()
         .then(cb)
@@ -202,7 +203,13 @@ function onState(s: Spotify.PlaybackState | null) {
   el.tDuration.textContent = fmt(s.duration);
 
   const t = s.track_window.current_track;
-  if (t && t.uri !== currentUri) void onTrackChange(t, s);
+  if (t && t.uri !== currentUri) {
+    const albumChanged = currentAlbumUri !== '' && t.album.uri !== currentAlbumUri;
+    currentAlbumUri = t.album.uri;
+    const animate = albumChanged && !reducedMotion && !screens.player.hidden;
+    if (animate) holdPlayback(!s.paused);
+    void onTrackChange(t, s, animate);
+  }
 }
 
 function updatePlayLabels(playing: boolean) {
@@ -239,20 +246,55 @@ let swapping = false;
 let readingDisc = false; // LCD shows READING while the disc is changed
 let pendingArt = '';
 
+// While a disc is being changed the new song must not be heard: mute + pause the
+// moment the new album shows up, and restart it from 0:00 once the disc is in.
+let hold: { wasPlaying: boolean; since: number } | null = null;
+let holdSafety = 0;
+
+function holdPlayback(wasPlaying: boolean) {
+  if (!player) return;
+  if (hold) {
+    hold.wasPlaying ||= wasPlaying;
+    return;
+  }
+  hold = { wasPlaying, since: performance.now() };
+  readingDisc = true;
+  userPausedAt = performance.now();
+  void player.setVolume(0);
+  void player.pause();
+  clearTimeout(holdSafety);
+  holdSafety = window.setTimeout(() => void releaseHold(), 8000); // never get stuck silent
+}
+
+async function releaseHold(spinUp = false) {
+  const h = hold;
+  if (!h || !player) return;
+  hold = null;
+  clearTimeout(holdSafety);
+  if (h.wasPlaying) {
+    if (spinUp) {
+      sfxSpinUp();
+      await new Promise((r) => setTimeout(r, 450)); // motor spins up, laser finds track 1
+    }
+    await player.seek(0);
+    await player.resume();
+    await new Promise((r) => setTimeout(r, 120)); // let any old buffered audio drain
+  }
+  await player.setVolume(VOLUME);
+  readingDisc = false;
+}
+
 /** Put a new album on the disc; with a little disc-change animation when the album changed. */
 async function changeDisc(url: string, animate: boolean) {
   pendingArt = url;
-  if (swapping) return; // the running swap picks up pendingArt at its midpoint
-  if (!animate || reducedMotion || screens.player.hidden) return setDiscArt(url);
+  if (swapping) return; // the running swap picks up pendingArt and releases the hold
+  if (!animate || reducedMotion || screens.player.hidden) {
+    setDiscArt(url);
+    await releaseHold();
+    return;
+  }
   swapping = true;
   const inCdPlayer = screens.player.classList.contains('variant-discman');
-  // Don't let the new song play while the disc is being changed.
-  const wasPlaying = !!state && !state.paused;
-  if (wasPlaying && player) {
-    userPausedAt = performance.now();
-    void player.pause();
-  }
-  readingDisc = true;
   try {
     if (inCdPlayer) await swapInCdPlayer();
     else await swapOnDisc();
@@ -260,14 +302,7 @@ async function changeDisc(url: string, animate: boolean) {
     swapping = false;
     setDiscArt(pendingArt);
   }
-  if (wasPlaying && player) {
-    if (inCdPlayer) {
-      sfxSpinUp();
-      await new Promise((r) => setTimeout(r, 450)); // motor spins up, laser finds track 1
-    }
-    void player.resume();
-  }
-  readingDisc = false;
+  await releaseHold(inCdPlayer);
 }
 
 /** Main view: the old disc rolls off to the left, the new one rolls in from the right. */
@@ -297,7 +332,7 @@ async function swapInCdPlayer() {
   await cd3d.swapDisc(() => setDiscArt(pendingArt));
 }
 
-async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState) {
+async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState, animate: boolean) {
   currentUri = t.uri;
   const artists = t.artists.map((a) => a.name).join(', ');
   el.title.textContent = t.name;
@@ -311,8 +346,6 @@ async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState) {
   const images = [...t.album.images].sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
   const large = images[0]?.url;
   const small = images[images.length - 1]?.url;
-  const albumChanged = currentAlbumUri !== '' && t.album.uri !== currentAlbumUri;
-  currentAlbumUri = t.album.uri;
 
   // Load + decode the cover and work out the colours *before* touching the page,
   // so the swap is one cheap change instead of a decode in the middle of a frame.
@@ -322,7 +355,8 @@ async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState) {
   ]);
   if (currentUri !== t.uri) return; // skipped again while we were working
 
-  if (large) void changeDisc(large, albumChanged);
+  if (large) void changeDisc(large, animate);
+  else releaseHold();
   const backdrop = palette?.backdrop ?? small ?? large;
   if (backdrop) {
     // Cross-fade the blurred background between the two layers.

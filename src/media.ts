@@ -69,3 +69,19 @@ export function keepAlive(playing: boolean) {
     a.pause();
   }
 }
+
+/**
+ * Take the media notification back from Spotify's iframe. Whenever its player starts
+ * audio (new song, resume) the phone gives the notification to that iframe, which only
+ * shows a pause button. Restarting our silent track right after makes our page the most
+ * recent player again, so the notification shows our song info, cover and controls.
+ */
+export function reclaimMediaSession(delay = 400) {
+  window.setTimeout(() => {
+    if (!wantPlaying || !audio) return;
+    audio.pause();
+    window.setTimeout(() => {
+      if (wantPlaying && audio) void audio.play().catch(() => undefined);
+    }, 60);
+  }, delay);
+}

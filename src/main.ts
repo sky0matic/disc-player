@@ -4,7 +4,7 @@ import { ApiError, apiErrorText, spotify } from './api';
 import { extractPalette } from './color';
 import type { Action, CdPlayer3D, LcdState, Phase } from './cdplayer3d';
 import { sfxSpinUp, unlockSfx } from './sfx';
-import { keepAlive, primeKeepAlive } from './media';
+import { keepAlive, primeKeepAlive, reclaimMediaSession } from './media';
 
 // ---------- DOM ----------
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -169,9 +169,16 @@ function setAway(away: boolean) {
 
 function onState(s: Spotify.PlaybackState | null) {
   if (s?.paused && (!state || !state.paused)) pausedAt = performance.now();
+  const startedPlaying = !!s && !s.paused && (!state || state.paused);
+  const newTrack = !!s && s.track_window.current_track?.uri !== state?.track_window.current_track?.uri;
   state = s;
   keepAlive(!!s && !s.paused);
   updatePositionState(s);
+  // Spotify's iframe grabs the notification whenever it starts audio: take it back.
+  if (s && !s.paused && (startedPlaying || newTrack)) {
+    reclaimMediaSession(400);
+    reclaimMediaSession(1500);
+  }
   stateAt = performance.now();
 
   if (!s) {

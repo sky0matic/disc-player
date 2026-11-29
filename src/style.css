@@ -295,8 +295,14 @@ button { font: inherit; color: inherit; }
 /* Long song titles scroll through now and then (see main.ts) */
 .title { text-overflow: clip; }
 .title-track { display: inline-block; white-space: nowrap; will-change: transform; }
-.title.overflowing { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
-.title.overflowing.scrolling { -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 90%, transparent); mask-image: linear-gradient(90deg, transparent, #000 6%, #000 90%, transparent); }
+/* Fade at the right edge while the title doesn't fit; the left fade (--fade-l) only grows
+   in while the text is moved left, so the first letter never dims in place. */
+@property --fade-l { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
+.title.overflowing {
+  --fade-l: 0%;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l), #000 88%, transparent);
+  mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l), #000 88%, transparent);
+}
 
 
 /* ---------- Settings menu ---------- */

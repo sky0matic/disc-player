@@ -805,24 +805,38 @@ function scrollTitleOnce() {
   const pxPerSec = 40;
   const travel = (overflow / pxPerSec) * 1000;
   const hold = 1200;
-  const total = hold + travel + hold + travel / 2;
-  box.classList.add('scrolling');
-  const anim = el.title.animate(
+  const back = travel / 2;
+  const total = hold + travel + hold + back;
+  const at = (ms: number) => Math.min(1, Math.max(0, ms / total));
+  const shift = `translateX(${-overflow - 12}px)`;
+  el.title.animate(
     [
       { transform: 'translateX(0)', offset: 0 },
-      { transform: 'translateX(0)', offset: hold / total },
-      { transform: `translateX(${-overflow - 12}px)`, offset: (hold + travel) / total },
-      { transform: `translateX(${-overflow - 12}px)`, offset: (hold + travel + hold) / total },
+      { transform: 'translateX(0)', offset: at(hold) },
+      { transform: shift, offset: at(hold + travel) },
+      { transform: shift, offset: at(hold + travel + hold) },
       { transform: 'translateX(0)', offset: 1 },
     ],
     { duration: total, easing: 'ease-in-out' },
   );
-  anim.onfinish = anim.oncancel = () => box.classList.remove('scrolling');
+  // Left-edge fade: grows in as the text starts moving, fades out as it comes home.
+  const ramp = Math.min(400, travel / 3, back / 2);
+  box.animate(
+    [
+      { '--fade-l': '0%', offset: 0 },
+      { '--fade-l': '0%', offset: at(hold) },
+      { '--fade-l': '7%', offset: at(hold + ramp) },
+      { '--fade-l': '7%', offset: at(total - ramp) },
+      { '--fade-l': '0%', offset: 1 },
+    ] as Keyframe[],
+    { duration: total, easing: 'linear' },
+  );
 }
 
 /** On a new song: scroll once after a moment, then every 12 s. */
 function scheduleTitleScroll() {
   el.title.getAnimations().forEach((a) => a.cancel());
+  (el.title.parentElement as HTMLElement).getAnimations().forEach((a) => a.cancel());
   clearInterval(titleTimer);
   window.setTimeout(scrollTitleOnce, 1500);
   titleTimer = window.setInterval(scrollTitleOnce, TITLE_EVERY_MS);

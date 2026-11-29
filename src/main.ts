@@ -1195,6 +1195,17 @@ async function loadPlaylists() {
     renderPlaylists();
   } catch (err) {
     console.warn('[playlists]', err);
+    // Logged in before the app asked for playlist access: log in again to grant it.
+    if (err instanceof ApiError && err.status === 403 && /scope/i.test(err.message)) {
+      el.libraryStatus.textContent = 'Disc Player needs permission to see your playlists. ';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pill small';
+      b.textContent = 'Reconnect Spotify';
+      b.addEventListener('click', () => void login());
+      el.libraryStatus.append(b);
+      return;
+    }
     el.libraryStatus.textContent = `Could not load your playlists (${apiErrorText(err) || 'network'}).`;
   }
 }

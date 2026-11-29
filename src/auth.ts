@@ -14,6 +14,8 @@ const SCOPES = [
   'user-modify-playback-state',
   'user-library-read', // "is this song liked?"
   'user-library-modify', // like / unlike
+  'playlist-read-private', // playlist picker: your playlists
+  'playlist-read-collaborative', // …and collaborative ones
 ];
 
 const TOKEN_KEY = 'disc.tokens';

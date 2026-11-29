@@ -42,6 +42,17 @@ To pick what to play, use any Spotify app (phone, desktop) and choose **Disc Pla
 device. Playback controls work from both sides. If playback moves to another device, tap
 *Play here* to bring it back.
 
+### CD player view
+
+The button next to *Log out* switches to a portable CD player seen from above, and the app
+remembers your choice. The CD spins behind a smoked window in the lid. A backlit screen
+shows PLAY/PAUSE, the elapsed time, SHUF/REP/REP1 and the like heart, and scrolls the
+song, artist and album. The buttons work like a real player:
+
+- **◀◀ / ▶▶**: tap to skip. Hold to scan through the song 5 s at a time, and release to jump there.
+- **◀◀** past the first 3 s restarts the song instead of going back.
+- On Android, presses give a short vibration.
+
 The layout is a single column on phones and narrow windows. On wide screens (desktop, TV)
 the disc sits on the left and the song info on the right.
 

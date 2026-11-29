@@ -305,20 +305,21 @@ async function changeDisc(url: string, animate: boolean) {
   await releaseHold(inCdPlayer);
 }
 
-/** Main view: the old disc rolls off to the left, the new one rolls in from the right. */
+/** Main view: the old disc rolls off to the right and the new one rolls in from the left,
+ *  turning clockwise like it does while playing (rolling right = clockwise). */
 async function swapOnDisc() {
   const d = el.disc;
   await d.animate(
     [
       { transform: 'translateX(0) rotate(0deg)', opacity: 1 },
-      { transform: 'translateX(-70vw) rotate(-200deg)', opacity: 0 },
+      { transform: 'translateX(70vw) rotate(200deg)', opacity: 0 },
     ],
     { duration: 380, easing: 'cubic-bezier(0.5, 0, 0.75, 0)', fill: 'forwards' },
   ).finished;
   setDiscArt(pendingArt);
   await d.animate(
     [
-      { transform: 'translateX(70vw) rotate(200deg)', opacity: 0 },
+      { transform: 'translateX(-70vw) rotate(-200deg)', opacity: 0 },
       { transform: 'translateX(0) rotate(0deg)', opacity: 1 },
     ],
     { duration: 560, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' },

@@ -23,10 +23,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - id: pages
+        uses: actions/configure-pages@v5
       - run: npm ci
       - run: npm run build
         env:
-          BASE_PATH: /${{ github.event.repository.name }}/
+          # Asks Pages for the real path (e.g. /disc-player) so a renamed repo still works.
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}/
           # Public identifier, not a secret (PKCE flow, no client secret).
           VITE_SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID || 'fc4de693ca6f43b1b76af62aecc36bc6' }}
       - uses: actions/upload-pages-artifact@v3

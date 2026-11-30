@@ -110,11 +110,18 @@ The choice is remembered per device.
   - **Jacket:** the Spotify cover in a jewel case.
   - **Back:** the real back cover when a scan exists (with a *Tracklist* button), else the
     tracklist on the back of the case. Tap a track to play the album from there.
-  - Scans come from the [Cover Art Archive](https://coverartarchive.org) (MusicBrainz). The
-    album's barcode from Spotify, or else its artist and title, finds the release, then the CD
-    pressings of the same album are checked for scans tagged *Medium* (the disc) and *Back*.
-    Each album is looked up once and the result is cached on the device (`src/artwork.ts`).
-    The OBS overlay uses the disc scan too.
+  - Where scans come from (`src/artwork.ts`):
+    1. [TheAudioDB](https://www.theaudiodb.com): one search by artist and album, with the title
+       cleaned up if needed. It provides transparent "CD art" made for media centres, and a back
+       cover. It uses the free shared key, limited to 30 requests/minute.
+    2. When the disc or the back is still missing: the album's barcode from Spotify (or its
+       artist and title) on [MusicBrainz](https://musicbrainz.org), then the
+       [Cover Art Archive](https://coverartarchive.org) scans tagged *Medium* and *Back* from
+       the album's pressings. MusicBrainz is busy at times, so requests are spaced out and
+       retried.
+    - Each album is looked up once and the result is cached on the device. The next album in
+      your queue is looked up while the current song plays, so its disc is usually there from
+      the first second. The OBS overlay uses the disc scan too.
 - **Up next** (top bar): the song playing now and what's queued after it.
 - **Volume** (under the controls): in browser mode it sets the browser player's volume
   (remembered). In Spotify app mode it sets the playing device's volume, and it's hidden if

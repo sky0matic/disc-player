@@ -128,6 +128,19 @@ export async function fetchPlaylists(): Promise<Playlist[]> {
   return out;
 }
 
+/** The next song in the queue: its album (for preloading the cover and scans). */
+export async function fetchNextAlbum(): Promise<{ uri: string; name: string; artist: string; images: { url: string; width?: number }[] } | null> {
+  const r = await api<{ queue: { artists?: { name: string }[]; album?: { uri: string; name: string; images: { url: string; width: number | null }[] } }[] }>('/me/player/queue');
+  const n = r?.queue?.[0];
+  if (!n?.album) return null;
+  return {
+    uri: n.album.uri,
+    name: n.album.name,
+    artist: n.artists?.[0]?.name ?? '',
+    images: n.album.images.map((i) => ({ url: i.url, width: i.width ?? undefined })),
+  };
+}
+
 /** Cover images of the next song in the queue (for preloading). */
 export async function fetchNextImages(): Promise<{ url: string; width?: number; height?: number }[] | undefined> {
   const r = await api<{ queue: { album?: { images: { url: string; width: number | null; height: number | null }[] } }[] }>('/me/player/queue');

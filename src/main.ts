@@ -10,7 +10,7 @@ import {
   type Playlist,
   type QueueItem,
   fetchAlbum,
-  fetchNextImages,
+  fetchNextAlbum,
   fetchMyId,
   fetchPlaylistName,
   fetchRecentPlaylistContexts,
@@ -579,12 +579,35 @@ async function swapOnDisc() {
   d.getAnimations().forEach((a) => a.cancel());
 }
 
-/** Load the next song's cover ahead of time, so the next disc change has it ready. */
+/** Load the next song's cover, and its album's real CD / back scans, ahead of time,
+ *  so the next disc change has them ready. */
 async function prefetchNextCover(s?: Spotify.PlaybackState) {
   try {
-    const next = s?.track_window.next_tracks?.[0]?.album.images ?? (mode === 'remote' ? await fetchNextImages() : undefined);
-    const url = [...(next ?? [])].sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]?.url;
+    const sdkNext = s?.track_window.next_tracks?.[0];
+    const next = sdkNext
+      ? {
+          uri: sdkNext.album.uri,
+          name: sdkNext.album.name,
+          artist: sdkNext.artists[0]?.name ?? '',
+          images: sdkNext.album.images.map((i) => ({ url: i.url, width: i.width ?? undefined })),
+        }
+      : mode === 'remote'
+        ? await fetchNextAlbum()
+        : null;
+    if (!next) return;
+    const url = [...next.images].sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]?.url;
     if (url) await preload(url);
+    if (next.uri === state?.track_window.current_track?.album.uri) return; // same album: nothing new
+    if (cachedPhysicalArt(next.uri) !== undefined) return; // already known
+    let upc: string | undefined;
+    try {
+      upc = (await fetchAlbum(next.uri)).upc;
+    } catch {
+      /* search by name instead */
+    }
+    const art = await findPhysicalArt({ uri: next.uri, name: next.name, artist: next.artist, upc });
+    if (art?.cd) await preload(art.cd);
+    if (art?.back) await preload(art.back);
   } catch {
     /* only an optimisation */
   }

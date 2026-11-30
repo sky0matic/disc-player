@@ -17,7 +17,7 @@ interface Cached extends PhysicalArt {
   at: number;
 }
 
-const KEY = (albumUri: string) => `disc.art2:${albumUri}`;
+const KEY = (albumUri: string) => `disc.art3:${albumUri}`;
 
 /** Step-by-step log for ?debug (set by the app). */
 export let artLog: (msg: string) => void = () => undefined;
@@ -29,7 +29,7 @@ export function setArtLog(fn: (msg: string) => void) {
 try {
   for (let i = localStorage.length - 1; i >= 0; i--) {
     const k = localStorage.key(i);
-    if (k?.startsWith('disc.art:')) localStorage.removeItem(k);
+    if (k?.startsWith('disc.art:') || k?.startsWith('disc.art2:')) localStorage.removeItem(k);
   }
 } catch {
   /* ignore */
@@ -37,6 +37,7 @@ try {
 const HIT_TTL = 30 * 24 * 3600_000; // re-check found scans monthly
 const MISS_TTL = 7 * 24 * 3600_000; // re-check "nothing found" weekly
 const MB = 'https://musicbrainz.org/ws/2';
+const AUDIODB = 'https://www.theaudiodb.com/api/v1/json/123'; // free shared key, 30 requests/minute
 const CAA = 'https://coverartarchive.org';
 
 export function cachedPhysicalArt(albumUri: string): PhysicalArt | null | undefined {
@@ -147,8 +148,75 @@ export function findPhysicalArt(album: { uri: string; name: string; artist: stri
   return p;
 }
 
+// ---------- TheAudioDB: one search by artist + album name ----------
+interface AudioDbAlbum {
+  strAlbum?: string;
+  strArtist?: string;
+  strAlbumCDart?: string | null; // transparent disc image (made for media centres)
+  strAlbumThumbBack?: string | null; // back cover
+}
+
+/** "Album (Deluxe Edition) - Remastered 2011" → "Album" */
+const cleanTitle = (t: string) =>
+  t
+    .replace(/\s*[([][^)\]]*[)\]]\s*/g, ' ')
+    .replace(/\s+-\s+.*$/, '')
+    .trim();
+const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
+
+async function audioDb(artist: string, title: string): Promise<{ art: PhysicalArt; ok: boolean }> {
+  const tries = [...new Set([title, cleanTitle(title)])].filter(Boolean);
+  let ok = true;
+  for (const t of tries) {
+    try {
+      const res = await fetch(`${AUDIODB}/searchalbum.php?s=${encodeURIComponent(artist)}&a=${encodeURIComponent(t)}`);
+      if (!res.ok) {
+        artLog(`TheAudioDB: HTTP ${res.status}`);
+        ok = false;
+        continue;
+      }
+      const j = (await res.json()) as { album?: AudioDbAlbum[] | null };
+      const list = j.album ?? [];
+      // Prefer an exact title match when the search returns several.
+      const hit = list.find((a) => norm(a.strAlbum ?? '') === norm(t)) ?? list[0];
+      artLog(`TheAudioDB "${t}": ${list.length} match(es)${hit ? `, disc ${hit.strAlbumCDart ? 'yes' : 'no'}, back ${hit.strAlbumThumbBack ? 'yes' : 'no'}` : ''}`);
+      if (hit) {
+        return {
+          art: { cd: hit.strAlbumCDart || undefined, back: hit.strAlbumThumbBack || undefined },
+          ok: true,
+        };
+      }
+    } catch (err) {
+      artLog(`TheAudioDB: ${String(err)}`);
+      ok = false;
+    }
+  }
+  return { art: {}, ok };
+}
+
+/** TheAudioDB first; MusicBrainz + Cover Art Archive only to fill what's missing. */
 async function lookup(album: { uri: string; name: string; artist: string; upc?: string }): Promise<PhysicalArt | null> {
-  artLog(`looking up "${album.name}" by ${album.artist} (UPC ${album.upc ?? 'none'})`);
+  const adb = await audioDb(album.artist, album.name);
+  if (adb.art.cd && adb.art.back) {
+    store(album.uri, adb.art);
+    return adb.art;
+  }
+  let mbArt: PhysicalArt | null = null;
+  let mbOk = true;
+  try {
+    mbArt = await lookupMusicBrainz(album);
+  } catch (err) {
+    artLog(`MusicBrainz: ${String(err)}`);
+    mbOk = false;
+  }
+  const art: PhysicalArt = { cd: adb.art.cd ?? mbArt?.cd, back: adb.art.back ?? mbArt?.back };
+  // Remember the answer, unless nothing was found because a request failed.
+  if (art.cd || art.back || (adb.ok && mbOk)) store(album.uri, art);
+  return art.cd || art.back ? art : null;
+}
+
+async function lookupMusicBrainz(album: { uri: string; name: string; artist: string; upc?: string }): Promise<PhysicalArt | null> {
+  artLog(`MusicBrainz: "${album.name}" by ${album.artist} (UPC ${album.upc ?? 'none'})`);
   // 1. The release with Spotify's barcode, else a search by artist + title.
   let seed: MbRelease | undefined;
   if (album.upc) {
@@ -157,7 +225,7 @@ async function lookup(album: { uri: string; name: string; artist: string; upc?: 
     artLog(`barcode search: ${r?.releases?.length ?? 0} release(s)`);
   }
   if (!seed) {
-    const q = `release:"${esc(album.name)}" AND artist:"${esc(album.artist)}"`;
+    const q = `release:"${esc(cleanTitle(album.name) || album.name)}" AND artist:"${esc(album.artist)}"`;
     const r = await mb<{ releases: (MbRelease & { score?: number })[] }>(`/release/?query=${encodeURIComponent(q)}&limit=15`);
     const good = (r?.releases ?? []).filter((x) => (x.score ?? 100) >= 85);
     seed = good.find(isCD) ?? good[0];
@@ -166,7 +234,6 @@ async function lookup(album: { uri: string; name: string; artist: string; upc?: 
   const rg = seed?.['release-group']?.id;
   if (!seed || !rg) {
     artLog('no MusicBrainz release found');
-    store(album.uri, {});
     return null;
   }
 
@@ -199,7 +266,6 @@ async function lookup(album: { uri: string; name: string; artist: string; upc?: 
     if (!art.back && backOf(imgs)) art.back = big(backOf(imgs)!);
   }
   artLog(`scans: disc ${art.cd ? 'yes' : 'no'}, back ${art.back ? 'yes' : 'no'}${failed ? ` (${failed} request(s) failed)` : ''}`);
-  // Only remember "nothing found" when every request actually worked.
-  if (art.cd || art.back || failed === 0) store(album.uri, art);
+  if (!art.cd && !art.back && failed > 0) throw new Error(`${failed} Cover Art Archive request(s) failed`);
   return art.cd || art.back ? art : null;
 }

@@ -190,3 +190,10 @@ export async function fetchQueue(): Promise<{ now: QueueItem | null; next: Queue
   const r = await api<{ currently_playing: QueueItem | null; queue: QueueItem[] }>('/me/player/queue');
   return { now: r?.currently_playing ?? null, next: r?.queue ?? [] };
 }
+
+/** A playlist's display name (used to recognise the Liked Songs playlist). */
+export async function fetchPlaylistName(playlistUri: string): Promise<string> {
+  const id = playlistUri.split(':').pop() ?? '';
+  const r = await api<{ name?: string }>(`/playlists/${id}?fields=name`);
+  return r?.name ?? '';
+}

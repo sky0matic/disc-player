@@ -10,6 +10,7 @@ import {
   type QueueItem,
   fetchAlbum,
   fetchNextImages,
+  fetchPlaylistName,
   fetchPlaylists,
   fetchQueue,
   fetchRemoteState,
@@ -629,9 +630,33 @@ async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState, animate
 const unlikedHere = new Set<string>();
 
 /** Playing from the user's Liked Songs ("spotify:user:<id>:collection")? */
+// Spotify can report Liked Songs as a playlist (spotify:playlist:37i9dQZF1F…), so
+// playlists are also recognised by their name, looked up once per playlist.
+const LIKED_NAMES = /^(liked songs|titres lik[ée]s|chansons aim[ée]es|canciones que te gustan|lieblingssongs|músicas curtidas|brani che ti piacciono|gelikete nummers)$/i;
+const likedPlaylist = new Map<string, boolean>(); // playlist URI → is it Liked Songs?
+
+function checkLikedPlaylist(uri: string) {
+  if (likedPlaylist.has(uri)) return;
+  likedPlaylist.set(uri, false); // don't ask twice
+  void fetchPlaylistName(uri)
+    .then((name) => {
+      const isLiked = LIKED_NAMES.test(name.trim());
+      likedPlaylist.set(uri, isLiked);
+      debugLine(`playlist ${uri} is named "${name}" → liked songs: ${isLiked}`);
+      if (isLiked) void refreshLiked();
+    })
+    .catch((err) => debugLine(`playlist ${uri}: name lookup failed (${apiErrorText(err) || String(err)})`));
+}
+
 const fromLikedSongs = () => {
   const ctx = state?.context as { uri?: string | null; metadata?: { context_type?: string } | null } | undefined;
-  return /:collection(:|$)/.test(ctx?.uri ?? '') || ctx?.metadata?.context_type === 'collection';
+  const uri = ctx?.uri ?? '';
+  if (/:collection(:|$)/.test(uri) || ctx?.metadata?.context_type === 'collection') return true;
+  if (uri.startsWith('spotify:playlist:')) {
+    checkLikedPlaylist(uri);
+    return likedPlaylist.get(uri) === true;
+  }
+  return false;
 };
 
 // ?debug: a small line at the bottom showing what Spotify reports for the like check.

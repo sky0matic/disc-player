@@ -574,6 +574,11 @@ function updatePositionState(s: Spotify.PlaybackState | null) {
 async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState, animate: boolean) {
   if (overlay) return overlayTrackChange(t, animate);
   currentUri = t.uri;
+  // Like status first, so the heart never shows the previous song's state.
+  const original = t.linked_from?.uri;
+  libraryUris = original && original !== t.uri ? [original, t.uri] : [t.uri];
+  setLiked(false);
+  void refreshLiked();
   const artists = t.artists.map((a) => a.name).join(', ');
   el.title.textContent = t.name;
   scheduleTitleScroll();
@@ -617,10 +622,6 @@ async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState, animate
   }
 
 
-  const original = t.linked_from?.uri;
-  libraryUris = original && original !== t.uri ? [original, t.uri] : [t.uri];
-  setLiked(false);
-  await refreshLiked();
 }
 
 /** Ask Spotify whether the current song is in Liked Songs (one retry). */
@@ -628,7 +629,24 @@ async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState, animate
 const unlikedHere = new Set<string>();
 
 /** Playing from the user's Liked Songs ("spotify:user:<id>:collection")? */
-const fromLikedSongs = () => /:collection(:|$)/.test(state?.context?.uri ?? '');
+const fromLikedSongs = () => {
+  const ctx = state?.context as { uri?: string | null; metadata?: { context_type?: string } | null } | undefined;
+  return /:collection(:|$)/.test(ctx?.uri ?? '') || ctx?.metadata?.context_type === 'collection';
+};
+
+// ?debug: a small line at the bottom showing what Spotify reports for the like check.
+const DEBUG = new URLSearchParams(location.search).has('debug');
+function debugLine(text: string) {
+  if (!DEBUG) return;
+  let d = document.getElementById('debug-line');
+  if (!d) {
+    d = document.createElement('div');
+    d.id = 'debug-line';
+    d.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99;font:11px/1.35 ui-monospace,monospace;color:#fff;background:rgba(0,0,0,.75);padding:6px 8px;border-radius:8px;word-break:break-all;pointer-events:none';
+    document.body.append(d);
+  }
+  d.textContent = text;
+}
 
 async function refreshLiked() {
   if (overlay) return;
@@ -643,9 +661,11 @@ async function refreshLiked() {
     try {
       const status = await spotify.savedStatus(uris);
       if (currentUri === uri) setLiked(status.some(Boolean) || (fromLikedSongs() && !unlikedHere.has(uri)));
+      debugLine(`ctx=${state?.context?.uri ?? 'null'} type=${(state?.context?.metadata as { context_type?: string } | undefined)?.context_type ?? '-'} liked-ctx=${fromLikedSongs()} | check ${uris.join(',')} → ${JSON.stringify(status)}`);
       return;
     } catch (err) {
       console.warn('[like] could not check library', err);
+      debugLine(`ctx=${state?.context?.uri ?? 'null'} liked-ctx=${fromLikedSongs()} | check ${uris.join(',')} FAILED: ${apiErrorText(err) || String(err)}`);
       await new Promise((r) => setTimeout(r, 800));
     }
   }

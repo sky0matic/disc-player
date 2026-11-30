@@ -39,12 +39,12 @@ const reasons = (disallowed?: boolean) => (disallowed ? ['context_disallow'] : u
 
 /** What is playing on the user's active device, shaped like a Web Playback SDK state. */
 export async function fetchRemoteState(): Promise<{ state: Spotify.PlaybackState | null; device: Device | null }> {
-  const r = await api<PlayerResponse>('/me/player?market=from_token');
+  const r = await api<PlayerResponse>('/me/player');
   if (!r || !r.item || r.currently_playing_type !== 'track') return { state: null, device: r?.device ?? null };
   const it = r.item;
   const d = r.actions?.disallows ?? {};
   const state = {
-    context: { uri: r.context?.uri ?? null, metadata: {} },
+    context: { uri: r.context?.uri ?? null, metadata: { context_type: r.context?.type ?? '' } },
     disallows: {},
     duration: it.duration_ms,
     paused: !r.is_playing,

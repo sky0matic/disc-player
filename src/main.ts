@@ -2,7 +2,6 @@ import './style.css';
 import { getAccessToken, handleRedirect, hasClientId, isLoggedIn, login, logout } from './auth';
 import { ApiError, apiErrorText, spotify } from './api';
 import { extractPalette } from './color';
-import { type PhysicalArt, cachedPhysicalArt, findPhysicalArt, setArtLog } from './artwork';
 import { keepAlive, primeKeepAlive, reclaimMediaSession } from './media';
 import {
   type Album,
@@ -61,8 +60,6 @@ const el = {
   caseSpineR: $('case-spine-r'),
   jacketArt: $('jacket-art'),
   backFace: $('back-face'),
-  backScan: $<HTMLImageElement>('back-scan'),
-  btnBackSwitch: $<HTMLButtonElement>('btn-back-switch'),
   viewButtons: [...document.querySelectorAll<HTMLButtonElement>('.view-toggle button')],
   btnQueue: $<HTMLButtonElement>('btn-queue'),
   queue: $('queue'),
@@ -435,7 +432,7 @@ async function preload(url: string) {
 
 let discArtUrl = '';
 let artFront = 0; // which of the two cover layers is showing
-function setDiscArt(url: string, scan = false) {
+function setDiscArt(url: string) {
   if (url === discArtUrl) return;
   discArtUrl = url;
   const back = el.discArts[artFront ^ 1];
@@ -445,7 +442,6 @@ function setDiscArt(url: string, scan = false) {
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
       if (discArtUrl !== url) return;
-      el.disc.classList.toggle('scan', scan); // real disc scan: no drawn silver ring
       back.classList.remove('standby');
       front.classList.add('standby');
       artFront ^= 1;
@@ -455,7 +451,6 @@ function setDiscArt(url: string, scan = false) {
 
 let swapping = false;
 let pendingArt = '';
-let pendingScan = false;
 
 // While a disc is being changed the new song must not be heard: mute + pause the
 // moment the new album shows up, and restart it from 0:00 once the disc is in.
@@ -492,14 +487,13 @@ async function releaseHold() {
 /** Put a new album on the disc; with a little disc-change animation when the album changed. */
 let pendingReady: Promise<void> = Promise.resolve();
 
-async function changeDisc(url: string, animate: boolean, ready: Promise<void> = preload(url), scan = false) {
+async function changeDisc(url: string, animate: boolean, ready: Promise<void> = preload(url)) {
   pendingArt = url;
-  pendingScan = scan;
   pendingReady = ready;
   if (swapping) return; // the running swap picks up pendingArt and releases the hold
   if (!animate || reducedMotion || screens.player.hidden || document.visibilityState !== 'visible') {
     await ready;
-    if (pendingArt === url) setDiscArt(url, scan);
+    if (pendingArt === url) setDiscArt(url);
     await releaseHold();
     return;
   }
@@ -508,51 +502,15 @@ async function changeDisc(url: string, animate: boolean, ready: Promise<void> = 
     await swapOnDisc();
   } finally {
     swapping = false;
-    setDiscArt(pendingArt, pendingScan);
+    setDiscArt(pendingArt);
   }
   await releaseHold();
 }
 
-// ---------- Real CD / back scans (Cover Art Archive) ----------
-let physicalFor = ''; // album the scans below belong to
-
-/** Put the disc (real scan if known, else the cover) and the back for a new album. */
-function discForAlbum(t: Spotify.Track, cover: string, animate: boolean) {
-  const albumUri = t.album.uri;
-  const cached = cachedPhysicalArt(albumUri); // undefined = never looked up
-  physicalFor = albumUri;
+/** Put a new album's cover on the disc and in the jacket. */
+function discForAlbum(cover: string, animate: boolean) {
   el.jacketArt.style.backgroundImage = `url("${cover}")`;
-  applyBack(cached?.back);
-  const discUrl = cached?.cd ?? cover;
-  void changeDisc(discUrl, animate, preload(discUrl), !!cached?.cd);
-  if (cached === undefined) void lookupPhysical(t, albumUri);
-}
-
-async function lookupPhysical(t: Spotify.Track, albumUri: string) {
-  let upc: string | undefined;
-  try {
-    upc = (await fetchAlbum(albumUri)).upc;
-  } catch {
-    /* no barcode: search by name instead */
-  }
-  const art: PhysicalArt | null = await findPhysicalArt({ uri: albumUri, name: t.album.name, artist: t.artists[0]?.name ?? '', upc });
-  if (physicalFor !== albumUri || !art) return;
-  applyBack(art.back);
-  if (art.cd) {
-    await preload(art.cd);
-    while (swapping) await new Promise((r) => setTimeout(r, 100)); // let a disc change finish
-    if (physicalFor === albumUri) setDiscArt(art.cd, true);
-  }
-}
-
-function applyBack(url?: string) {
-  el.backFace.classList.toggle('scan', !!url);
-  el.backFace.classList.remove('show-list');
-  el.btnBackSwitch.hidden = !url;
-  el.btnBackSwitch.textContent = 'Tracklist';
-  el.backScan.hidden = !url;
-  if (url) el.backScan.src = url;
-  else el.backScan.removeAttribute('src');
+  void changeDisc(cover, animate);
 }
 
 /** Main view: the old disc rolls off to the right and the new one rolls in from the left,
@@ -579,8 +537,7 @@ async function swapOnDisc() {
   d.getAnimations().forEach((a) => a.cancel());
 }
 
-/** Load the next song's cover, and its album's real CD / back scans, ahead of time,
- *  so the next disc change has them ready. */
+/** Load the next song's cover ahead of time, so the next disc change has it ready. */
 async function prefetchNextCover(s?: Spotify.PlaybackState) {
   try {
     const sdkNext = s?.track_window.next_tracks?.[0];
@@ -597,17 +554,6 @@ async function prefetchNextCover(s?: Spotify.PlaybackState) {
     if (!next) return;
     const url = [...next.images].sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]?.url;
     if (url) await preload(url);
-    if (next.uri === state?.track_window.current_track?.album.uri) return; // same album: nothing new
-    if (cachedPhysicalArt(next.uri) !== undefined) return; // already known
-    let upc: string | undefined;
-    try {
-      upc = (await fetchAlbum(next.uri)).upc;
-    } catch {
-      /* search by name instead */
-    }
-    const art = await findPhysicalArt({ uri: next.uri, name: next.name, artist: next.artist, upc });
-    if (art?.cd) await preload(art.cd);
-    if (art?.back) await preload(art.back);
   } catch {
     /* only an optimisation */
   }
@@ -618,7 +564,7 @@ async function overlayTrackChange(t: Spotify.Track, animate: boolean) {
   currentUri = t.uri;
   const large = [...t.album.images].sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]?.url;
   if (!large) return;
-  discForAlbum(t, large, animate);
+  discForAlbum(large, animate);
   void prefetchNextCover();
 }
 
@@ -672,7 +618,7 @@ async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState, animate
 
   // Start the disc change right away (the cover loads during the roll-out); the
   // colours and background are worked out alongside and applied a bit later.
-  if (large) discForAlbum(t, large, animate);
+  if (large) discForAlbum(large, animate);
   else void releaseHold();
   void prefetchNextCover(s);
   if (isFlipped()) void showCase();
@@ -777,7 +723,6 @@ function debugLine(text: string) {
   d.style.whiteSpace = 'pre-wrap';
 }
 const debugLines: string[] = [];
-setArtLog((m) => debugLine(`[scans] ${m}`));
 
 async function refreshLiked() {
   if (overlay) return;
@@ -1474,11 +1419,6 @@ function wireVolume() {
 
 function wireCaseAndQueue() {
   for (const b of el.viewButtons) b.addEventListener('click', () => setView(b.dataset.view as View));
-  el.btnBackSwitch.addEventListener('click', () => {
-    const list = el.backFace.classList.toggle('show-list');
-    el.btnBackSwitch.textContent = list ? 'Back cover' : 'Tracklist';
-  });
-  el.backScan.addEventListener('error', () => applyBack(undefined)); // broken scan: show the tracklist
   el.backFace.inert = true;
   el.btnQueue.addEventListener('click', () => openQueue(true));
   el.btnQueueClose.addEventListener('click', () => openQueue(false));
@@ -1700,6 +1640,16 @@ function wireLibrary() {
   el.btnLibrary.addEventListener('click', () => openLibrary(true));
   el.btnLibraryClose.addEventListener('click', () => openLibrary(false));
   el.sheetBackdrop.addEventListener('click', () => !el.library.hidden && openLibrary(false));
+}
+
+// Tidy up: scan lookups were removed, forget their saved results.
+try {
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const k = localStorage.key(i);
+    if (k && /^disc\.art\d*:/.test(k)) localStorage.removeItem(k);
+  }
+} catch {
+  /* ignore */
 }
 
 // ---------- Boot ----------

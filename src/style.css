@@ -470,20 +470,6 @@ button { font: inherit; color: inherit; }
   position: absolute; inset: 0; transform: rotateY(180deg);
   backface-visibility: hidden; -webkit-backface-visibility: hidden;
 }
-.back-scan {
-  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
-  filter: drop-shadow(0 20px 36px rgba(0,0,0,0.55));
-}
-.back-face.scan .case-back { visibility: hidden; }
-.back-face.scan.show-list .case-back { visibility: visible; }
-.back-face.scan.show-list .back-scan { visibility: hidden; }
-.back-switch {
-  position: absolute; right: 8px; bottom: 8px; z-index: 2; min-height: 36px; padding: 0 14px;
-  border: 0; border-radius: 999px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; color: var(--text);
-  background: rgba(18, 17, 24, 0.75); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-  box-shadow: 0 4px 14px rgba(0,0,0,0.4), inset 0 0 0 1px rgba(255,255,255,0.12);
-}
-
 /* Jacket: the cover in a jewel case (hinge on the left, plastic gloss) */
 .jacket {
   position: absolute; inset: 0; border-radius: 4px; overflow: hidden;
@@ -506,14 +492,6 @@ button { font: inherit; color: inherit; }
 .disc-flip .disc { transition: opacity 0.35s ease; }
 .disc-flip.view-jacket .jacket { opacity: 1; transform: none; }
 .disc-flip.view-jacket .disc { opacity: 0; pointer-events: none; }
-
-/* A real disc scan already shows the hub: only cut the hole, no drawn silver ring. */
-.disc.scan .disc-spin {
-  -webkit-mask: radial-gradient(circle closest-side, transparent 12.2%, #000 12.5%, #000 99%, transparent 99.5%);
-  mask: radial-gradient(circle closest-side, transparent 12.2%, #000 12.5%, #000 99%, transparent 99.5%);
-}
-.disc.scan .disc-ring, .disc.scan .disc-hole { display: none; }
-.disc.scan .disc-sheen { opacity: 0.5; }
 
 /* Playlist sheet sections and special covers */
 .grid-label {

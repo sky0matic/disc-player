@@ -128,7 +128,7 @@ export async function fetchPlaylists(): Promise<Playlist[]> {
   return out;
 }
 
-/** The next song in the queue: its album (for preloading the cover and scans). */
+/** The next song in the queue: its album (for preloading the cover). */
 export async function fetchNextAlbum(): Promise<{ uri: string; name: string; artist: string; images: { url: string; width?: number }[] } | null> {
   const r = await api<{ queue: { artists?: { name: string }[]; album?: { uri: string; name: string; images: { url: string; width: number | null }[] } }[] }>('/me/player/queue');
   const n = r?.queue?.[0];
@@ -141,11 +141,6 @@ export async function fetchNextAlbum(): Promise<{ uri: string; name: string; art
   };
 }
 
-/** Cover images of the next song in the queue (for preloading). */
-export async function fetchNextImages(): Promise<{ url: string; width?: number; height?: number }[] | undefined> {
-  const r = await api<{ queue: { album?: { images: { url: string; width: number | null; height: number | null }[] } }[] }>('/me/player/queue');
-  return r?.queue?.[0]?.album?.images.map((i) => ({ url: i.url, width: i.width ?? undefined, height: i.height ?? undefined }));
-}
 
 // ---------- Album (back of the CD case) ----------
 export interface AlbumTrack {
@@ -162,7 +157,6 @@ export interface Album {
   artists: { name: string }[];
   release_date?: string;
   total_tracks?: number;
-  upc?: string;
   tracks: AlbumTrack[];
 }
 
@@ -174,7 +168,7 @@ export async function fetchAlbum(albumUri: string): Promise<Album> {
   if (hit) return hit;
   const id = albumUri.split(':').pop() ?? '';
   type Page = { items: AlbumTrack[]; next: string | null };
-  const r = await api<Omit<Album, 'tracks' | 'upc'> & { tracks?: Page; items?: Page; external_ids?: { upc?: string } }>(`/albums/${id}`);
+  const r = await api<Omit<Album, 'tracks'> & { tracks?: Page; items?: Page }>(`/albums/${id}`);
   if (!r) throw new Error('album not found');
   const first = r.tracks ?? r.items ?? { items: [], next: null };
   const tracks = [...first.items];
@@ -190,7 +184,6 @@ export async function fetchAlbum(albumUri: string): Promise<Album> {
     artists: r.artists,
     release_date: r.release_date,
     total_tracks: r.total_tracks,
-    upc: r.external_ids?.upc,
     tracks,
   };
   albumCache.set(albumUri, album);

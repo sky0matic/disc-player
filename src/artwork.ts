@@ -67,11 +67,22 @@ function mb<T>(path: string): Promise<T | null> {
   const run = async () => {
     const wait = mbLast + 1100 - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-    mbLast = Date.now();
-    const res = await fetch(`${MB}${path}${path.includes('?') ? '&' : '?'}fmt=json`, { headers: { Accept: 'application/json' } });
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`MusicBrainz HTTP ${res.status}`);
-    return (await res.json()) as T;
+    // MusicBrainz answers 503 when an address asks too often (phone networks often
+    // share one address between many people): wait and retry, longer each time.
+    for (let attempt = 0; ; attempt++) {
+      mbLast = Date.now();
+      const res = await fetch(`${MB}${path}${path.includes('?') ? '&' : '?'}fmt=json`, { headers: { Accept: 'application/json' } });
+      if (res.status === 404) return null;
+      if (res.ok) return (await res.json()) as T;
+      if ((res.status === 503 || res.status === 429) && attempt < 4) {
+        const hinted = Number(res.headers.get('Retry-After'));
+        const wait = Number.isFinite(hinted) && hinted > 0 ? hinted * 1000 : 1500 * 2 ** attempt;
+        artLog(`MusicBrainz busy (HTTP ${res.status}), retrying in ${Math.round(wait / 1000)} s`);
+        await new Promise((r) => setTimeout(r, wait + Math.random() * 500));
+        continue;
+      }
+      throw new Error(`MusicBrainz HTTP ${res.status}`);
+    }
   };
   const p = mbChain.then(run, run);
   mbChain = p.catch(() => undefined);

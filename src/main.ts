@@ -624,15 +624,25 @@ async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState, animate
 }
 
 /** Ask Spotify whether the current song is in Liked Songs (one retry). */
+// Songs unliked from Disc Player while their Liked Songs context keeps playing.
+const unlikedHere = new Set<string>();
+
+/** Playing from the user's Liked Songs ("spotify:user:<id>:collection")? */
+const fromLikedSongs = () => /:collection(:|$)/.test(state?.context?.uri ?? '');
+
 async function refreshLiked() {
   if (overlay) return;
   const uri = currentUri;
   const uris = libraryUris;
   if (!uri) return;
+  // Everything played from Liked Songs is liked, even when Spotify's check only
+  // matches another version of the song (single vs. album track, regional copy).
+  const inLiked = fromLikedSongs() && !unlikedHere.has(uri);
+  if (inLiked) setLiked(true);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const status = await spotify.savedStatus(uris);
-      if (currentUri === uri) setLiked(status.some(Boolean));
+      if (currentUri === uri) setLiked(status.some(Boolean) || (fromLikedSongs() && !unlikedHere.has(uri)));
       return;
     } catch (err) {
       console.warn('[like] could not check library', err);
@@ -801,6 +811,8 @@ async function toggleLike() {
   const uris = libraryUris;
   const want = !liked;
   setLiked(want); // optimistic
+  if (want) unlikedHere.delete(uri);
+  else unlikedHere.add(uri);
   try {
     await (want ? spotify.save(uris[0]) : spotify.unsave(uris));
     toast(want ? 'Added to Liked Songs' : 'Removed from Liked Songs');

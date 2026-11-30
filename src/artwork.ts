@@ -17,7 +17,23 @@ interface Cached extends PhysicalArt {
   at: number;
 }
 
-const KEY = (albumUri: string) => `disc.art:${albumUri}`;
+const KEY = (albumUri: string) => `disc.art2:${albumUri}`;
+
+/** Step-by-step log for ?debug (set by the app). */
+export let artLog: (msg: string) => void = () => undefined;
+export function setArtLog(fn: (msg: string) => void) {
+  artLog = fn;
+}
+
+// Clear results saved by the first version (it could save "nothing found" after a network error).
+try {
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const k = localStorage.key(i);
+    if (k?.startsWith('disc.art:')) localStorage.removeItem(k);
+  }
+} catch {
+  /* ignore */
+}
 const HIT_TTL = 30 * 24 * 3600_000; // re-check found scans monthly
 const MISS_TTL = 7 * 24 * 3600_000; // re-check "nothing found" weekly
 const MB = 'https://musicbrainz.org/ws/2';
@@ -54,7 +70,7 @@ function mb<T>(path: string): Promise<T | null> {
     mbLast = Date.now();
     const res = await fetch(`${MB}${path}${path.includes('?') ? '&' : '?'}fmt=json`, { headers: { Accept: 'application/json' } });
     if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`MusicBrainz ${res.status}`);
+    if (!res.ok) throw new Error(`MusicBrainz HTTP ${res.status}`);
     return (await res.json()) as T;
   };
   const p = mbChain.then(run, run);
@@ -81,14 +97,20 @@ interface CaaImage {
   thumbnails: Record<string, string>;
 }
 
-async function caaImages(mbid: string): Promise<CaaImage[]> {
+/** A release's Cover Art Archive images; [] = it has none, null = the request failed. */
+async function caaImages(mbid: string): Promise<CaaImage[] | null> {
   try {
     const res = await fetch(`${CAA}/release/${mbid}/`, { headers: { Accept: 'application/json' } });
-    if (!res.ok) return [];
+    if (res.status === 404) return [];
+    if (!res.ok) {
+      artLog(`CAA ${mbid.slice(0, 8)}: HTTP ${res.status}`);
+      return null;
+    }
     const j = (await res.json()) as { images?: CaaImage[] };
     return j.images ?? [];
-  } catch {
-    return [];
+  } catch (err) {
+    artLog(`CAA ${mbid.slice(0, 8)}: ${String(err)}`);
+    return null;
   }
 }
 
@@ -105,6 +127,7 @@ export function findPhysicalArt(album: { uri: string; name: string; artist: stri
     p = lookup(album)
       .catch((err) => {
         console.warn('[artwork]', err);
+        artLog(`lookup failed: ${String(err)}`);
         return null; // network trouble: don't cache, try again next time
       })
       .finally(() => inflight.delete(album.uri));
@@ -114,59 +137,58 @@ export function findPhysicalArt(album: { uri: string; name: string; artist: stri
 }
 
 async function lookup(album: { uri: string; name: string; artist: string; upc?: string }): Promise<PhysicalArt | null> {
+  artLog(`looking up "${album.name}" by ${album.artist} (UPC ${album.upc ?? 'none'})`);
   // 1. The release with Spotify's barcode, else a search by artist + title.
   let seed: MbRelease | undefined;
   if (album.upc) {
     const r = await mb<{ releases: MbRelease[] }>(`/release/?query=barcode:${encodeURIComponent(album.upc)}&limit=5`);
     seed = r?.releases?.[0];
+    artLog(`barcode search: ${r?.releases?.length ?? 0} release(s)`);
   }
   if (!seed) {
     const q = `release:"${esc(album.name)}" AND artist:"${esc(album.artist)}"`;
-    const r = await mb<{ releases: (MbRelease & { score?: number })[] }>(`/release/?query=${encodeURIComponent(q)}&limit=10`);
-    seed = r?.releases?.find((x) => (x.score ?? 100) >= 90 && isCD(x)) ?? r?.releases?.find((x) => (x.score ?? 100) >= 90);
+    const r = await mb<{ releases: (MbRelease & { score?: number })[] }>(`/release/?query=${encodeURIComponent(q)}&limit=15`);
+    const good = (r?.releases ?? []).filter((x) => (x.score ?? 100) >= 85);
+    seed = good.find(isCD) ?? good[0];
+    artLog(`name search: ${r?.releases?.length ?? 0} result(s), ${good.length} close match(es)`);
   }
   const rg = seed?.['release-group']?.id;
   if (!seed || !rg) {
+    artLog('no MusicBrainz release found');
     store(album.uri, {});
     return null;
   }
 
-  // 2. Every pressing of the same album; CD pressings first, the barcode match first of all.
-  const browse = await mb<{ releases: MbRelease[] }>(`/release?release-group=${rg}&inc=media&limit=50`);
-  const releases = browse?.releases ?? [seed];
-  const ranked = [...releases].sort((a, b) => {
-    const score = (r: MbRelease) => (r.id === seed!.id ? 4 : 0) + (album.upc && r.barcode === album.upc ? 2 : 0) + (isCD(r) ? 1 : 0);
-    return score(b) - score(a);
-  });
-  const candidates = ranked.filter(isCD).slice(0, 8);
-  if (!candidates.length) {
-    store(album.uri, {});
-    return null;
-  }
+  // 2. Every pressing of the same album: the barcode match first, then CDs, then the rest.
+  const browse = await mb<{ releases: MbRelease[] }>(`/release?release-group=${rg}&inc=media&limit=100`);
+  const releases = browse?.releases?.length ? browse.releases : [seed];
+  const score = (r: MbRelease) => (r.id === seed!.id ? 4 : 0) + (album.upc && r.barcode === album.upc ? 2 : 0) + (isCD(r) ? 1 : 0);
+  const candidates = [...releases].sort((a, b) => score(b) - score(a)).slice(0, 12);
+  artLog(`${releases.length} pressing(s), ${releases.filter(isCD).length} on CD; checking ${candidates.length}`);
 
   // 3. Their Cover Art Archive listings (no rate limit there), in parallel.
   const listings = await Promise.all(candidates.map((r) => caaImages(r.id)));
+  const failed = listings.filter((l) => l === null).length;
+  const lists = listings.filter((l): l is CaaImage[] => l !== null);
   const art: PhysicalArt = {};
+  const medium = (imgs: CaaImage[]) => imgs.find((i) => i.types.includes('Medium'));
+  const backOf = (imgs: CaaImage[]) => imgs.find((i) => i.back || i.types.includes('Back'));
   // Prefer a release that has both, so the disc and the back match.
-  for (const imgs of listings) {
-    const cd = imgs.find((i) => i.types.includes('Medium'));
-    const back = imgs.find((i) => i.back || i.types.includes('Back'));
+  for (const imgs of lists) {
+    const cd = medium(imgs);
+    const back = backOf(imgs);
     if (cd && back) {
       art.cd = big(cd);
       art.back = big(back);
       break;
     }
   }
-  for (const imgs of listings) {
-    if (!art.cd) {
-      const cd = imgs.find((i) => i.types.includes('Medium'));
-      if (cd) art.cd = big(cd);
-    }
-    if (!art.back) {
-      const back = imgs.find((i) => i.back || i.types.includes('Back'));
-      if (back) art.back = big(back);
-    }
+  for (const imgs of lists) {
+    if (!art.cd && medium(imgs)) art.cd = big(medium(imgs)!);
+    if (!art.back && backOf(imgs)) art.back = big(backOf(imgs)!);
   }
-  store(album.uri, art);
+  artLog(`scans: disc ${art.cd ? 'yes' : 'no'}, back ${art.back ? 'yes' : 'no'}${failed ? ` (${failed} request(s) failed)` : ''}`);
+  // Only remember "nothing found" when every request actually worked.
+  if (art.cd || art.back || failed === 0) store(album.uri, art);
   return art.cd || art.back ? art : null;
 }

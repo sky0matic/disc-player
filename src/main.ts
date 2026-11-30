@@ -2,7 +2,7 @@ import './style.css';
 import { getAccessToken, handleRedirect, hasClientId, isLoggedIn, login, logout } from './auth';
 import { ApiError, apiErrorText, spotify } from './api';
 import { extractPalette } from './color';
-import { type PhysicalArt, cachedPhysicalArt, findPhysicalArt } from './artwork';
+import { type PhysicalArt, cachedPhysicalArt, findPhysicalArt, setArtLog } from './artwork';
 import { keepAlive, primeKeepAlive, reclaimMediaSession } from './media';
 import {
   type Album,
@@ -748,8 +748,13 @@ function debugLine(text: string) {
     d.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99;font:11px/1.35 ui-monospace,monospace;color:#fff;background:rgba(0,0,0,.75);padding:6px 8px;border-radius:8px;word-break:break-all;pointer-events:none';
     document.body.append(d);
   }
-  d.textContent = text;
+  debugLines.push(text);
+  if (debugLines.length > 6) debugLines.shift();
+  d.textContent = debugLines.join('\n');
+  d.style.whiteSpace = 'pre-wrap';
 }
+const debugLines: string[] = [];
+setArtLog((m) => debugLine(`[scans] ${m}`));
 
 async function refreshLiked() {
   if (overlay) return;

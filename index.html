@@ -50,6 +50,9 @@
           <button class="icon-btn" id="btn-library" type="button" aria-label="Choose a playlist" title="Playlists" aria-haspopup="dialog">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h11"/><path d="M4 12h11"/><path d="M4 18h7"/><circle cx="18" cy="17" r="2.5"/><path d="M20.5 17V7l-3 1"/></svg>
           </button>
+          <button class="icon-btn" id="btn-queue" type="button" aria-label="Up next" title="Up next" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="11" height="11" rx="2"/><path d="M18 8v11a2 2 0 0 1-2 2H7"/><path d="M21 11v8"/></svg>
+          </button>
           <button class="icon-btn" id="btn-menu" type="button" aria-label="Settings" title="Settings" aria-haspopup="true" aria-expanded="false" aria-controls="menu">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="19" r="1.9"/></svg>
           </button>
@@ -57,15 +60,36 @@
       </header>
 
       <div class="disc-wrap">
-        <button class="disc" id="disc" type="button" aria-label="Play">
-          <span class="disc-spin" id="disc-spin">
-            <span class="disc-art"></span>
-            <span class="disc-art standby"></span>
-          </span>
-          <span class="disc-sheen" aria-hidden="true"></span>
-          <span class="disc-ring" aria-hidden="true"></span>
-          <span class="disc-hole" aria-hidden="true"></span>
-        </button>
+        <div class="disc-flip" id="disc-flip">
+          <div class="disc-card">
+            <!-- Front: the spinning disc -->
+            <button class="disc" id="disc" type="button" aria-label="Play">
+              <span class="disc-spin" id="disc-spin">
+                <span class="disc-art"></span>
+                <span class="disc-art standby"></span>
+              </span>
+              <span class="disc-sheen" aria-hidden="true"></span>
+              <span class="disc-ring" aria-hidden="true"></span>
+              <span class="disc-hole" aria-hidden="true"></span>
+            </button>
+            <!-- Back: the back of the CD case, with the tracklist -->
+            <section class="case-back" id="case-back" aria-labelledby="case-title" inert>
+              <span class="case-spine left" aria-hidden="true"><span id="case-spine-l"></span></span>
+              <div class="case-body">
+                <header class="case-head">
+                  <h2 class="case-title" id="case-title">—</h2>
+                  <p class="case-sub" id="case-sub"></p>
+                </header>
+                <p class="case-status" id="case-status"></p>
+                <ol class="case-tracks" id="case-tracks"></ol>
+              </div>
+              <span class="case-spine right" aria-hidden="true"><span id="case-spine-r"></span></span>
+            </section>
+          </div>
+          <button class="flip-btn" id="btn-flip" type="button" aria-label="Show the tracklist" aria-pressed="false" title="Flip the case">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/></svg>
+          </button>
+        </div>
       </div>
 
       <div class="meta">
@@ -103,6 +127,13 @@
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
           <span class="repeat-one" aria-hidden="true">1</span>
         </button>
+      </div>
+
+      <div class="volume" id="volume-row">
+        <svg class="vol-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/></svg>
+        <label class="sr-only" for="volume">Volume</label>
+        <input id="volume" type="range" min="0" max="100" step="1" value="80" />
+        <svg class="vol-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
       </div>
 
       <footer class="footer">
@@ -145,6 +176,18 @@
     </header>
     <p class="sheet-status" id="library-status">Loading…</p>
     <ul class="playlist-grid" id="library-grid"></ul>
+  </section>
+
+  <!-- Up next -->
+  <section class="sheet" id="queue" role="dialog" aria-modal="true" aria-labelledby="queue-title" hidden>
+    <header class="sheet-head">
+      <h2 id="queue-title">Up next</h2>
+      <button class="icon-btn" id="btn-queue-close" type="button" aria-label="Close">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <p class="sheet-status" id="queue-status">Loading…</p>
+    <ol class="queue-list" id="queue-list"></ol>
   </section>
 
   <!-- Device picker (Spotify app mode) -->

@@ -9,6 +9,8 @@ export interface Device {
   name: string;
   type: string;
   is_active: boolean;
+  volume_percent?: number | null;
+  supports_volume?: boolean;
 }
 
 interface PlayerResponse {
@@ -95,8 +97,13 @@ export const remote = {
   transfer: (deviceId: string, play: boolean) =>
     api('/me/player', { method: 'PUT', body: JSON.stringify({ device_ids: [deviceId], play }) }),
   /** Start a playlist/album on a device. */
-  playContext: (contextUri: string, deviceId?: string) =>
-    api(`/me/player/play?${q({ device_id: deviceId })}`, { method: 'PUT', body: JSON.stringify({ context_uri: contextUri }) }),
+  playContext: (contextUri: string, deviceId?: string, startAtUri?: string) =>
+    api(`/me/player/play?${q({ device_id: deviceId })}`, {
+      method: 'PUT',
+      body: JSON.stringify({ context_uri: contextUri, ...(startAtUri ? { offset: { uri: startAtUri } } : {}) }),
+    }),
+  setVolume: (percent: number, deviceId?: string) =>
+    api(`/me/player/volume?${q({ volume_percent: String(Math.round(percent)), device_id: deviceId })}`, { method: 'PUT' }),
 };
 
 export interface Playlist {
@@ -125,4 +132,61 @@ export async function fetchPlaylists(): Promise<Playlist[]> {
 export async function fetchNextImages(): Promise<{ url: string; width?: number; height?: number }[] | undefined> {
   const r = await api<{ queue: { album?: { images: { url: string; width: number | null; height: number | null }[] } }[] }>('/me/player/queue');
   return r?.queue?.[0]?.album?.images.map((i) => ({ url: i.url, width: i.width ?? undefined, height: i.height ?? undefined }));
+}
+
+// ---------- Album (back of the CD case) ----------
+export interface AlbumTrack {
+  uri: string;
+  name: string;
+  track_number: number;
+  disc_number: number;
+  duration_ms: number;
+  linked_from?: { uri: string };
+}
+export interface Album {
+  uri: string;
+  name: string;
+  artists: { name: string }[];
+  release_date?: string;
+  total_tracks?: number;
+  tracks: AlbumTrack[];
+}
+
+const albumCache = new Map<string, Album>();
+
+/** An album with all its tracks (paged 50 at a time). */
+export async function fetchAlbum(albumUri: string): Promise<Album> {
+  const hit = albumCache.get(albumUri);
+  if (hit) return hit;
+  const id = albumUri.split(':').pop() ?? '';
+  type Page = { items: AlbumTrack[]; next: string | null };
+  const r = await api<Omit<Album, 'tracks'> & { tracks?: Page; items?: Page }>(`/albums/${id}`);
+  if (!r) throw new Error('album not found');
+  const first = r.tracks ?? r.items ?? { items: [], next: null };
+  const tracks = [...first.items];
+  for (let offset = tracks.length; first.next && offset < 500; offset += 50) {
+    const page = await api<Page>(`/albums/${id}/tracks?limit=50&offset=${offset}`);
+    if (!page?.items.length) break;
+    tracks.push(...page.items);
+    if (!page.next) break;
+  }
+  const album: Album = { uri: r.uri, name: r.name, artists: r.artists, release_date: r.release_date, total_tracks: r.total_tracks, tracks };
+  albumCache.set(albumUri, album);
+  return album;
+}
+
+// ---------- Queue ----------
+export interface QueueItem {
+  uri: string;
+  name: string;
+  type: string;
+  artists?: { name: string }[];
+  show?: { name: string };
+  album?: { images: { url: string; width: number | null }[] };
+  images?: { url: string; width: number | null }[];
+}
+
+export async function fetchQueue(): Promise<{ now: QueueItem | null; next: QueueItem[] }> {
+  const r = await api<{ currently_playing: QueueItem | null; queue: QueueItem[] }>('/me/player/queue');
+  return { now: r?.currently_playing ?? null, next: r?.queue ?? [] };
 }

@@ -3,7 +3,19 @@ import { getAccessToken, handleRedirect, hasClientId, isLoggedIn, login, logout 
 import { ApiError, apiErrorText, spotify } from './api';
 import { extractPalette } from './color';
 import { keepAlive, primeKeepAlive, reclaimMediaSession } from './media';
-import { type Device, type Playlist, fetchNextImages, fetchPlaylists, fetchRemoteState, listDevices, remote } from './remote';
+import {
+  type Album,
+  type Device,
+  type Playlist,
+  type QueueItem,
+  fetchAlbum,
+  fetchNextImages,
+  fetchPlaylists,
+  fetchQueue,
+  fetchRemoteState,
+  listDevices,
+  remote,
+} from './remote';
 import { fullscreenSupported, isFullscreen, savedKeepOn, setKeepOn, toggleFullscreen, wakeLockSupported } from './screen';
 
 // ---------- DOM ----------
@@ -34,6 +46,22 @@ const el = {
   libraryStatus: $('library-status'),
   btnLibraryClose: $<HTMLButtonElement>('btn-library-close'),
   sheetBackdrop: $('sheet-backdrop'),
+  discFlip: $('disc-flip'),
+  caseBack: $('case-back'),
+  caseTitle: $('case-title'),
+  caseSub: $('case-sub'),
+  caseStatus: $('case-status'),
+  caseTracks: $('case-tracks'),
+  caseSpineL: $('case-spine-l'),
+  caseSpineR: $('case-spine-r'),
+  btnFlip: $<HTMLButtonElement>('btn-flip'),
+  btnQueue: $<HTMLButtonElement>('btn-queue'),
+  queue: $('queue'),
+  queueList: $('queue-list'),
+  queueStatus: $('queue-status'),
+  btnQueueClose: $<HTMLButtonElement>('btn-queue-close'),
+  volumeRow: $('volume-row'),
+  volume: $<HTMLInputElement>('volume'),
   devices: $('devices'),
   devicesList: $('devices-list'),
   devicesStatus: $('devices-status'),
@@ -82,7 +110,15 @@ const fmt = (ms: number) => {
 };
 
 // ---------- State ----------
-const VOLUME = 0.8;
+const VOLUME_KEY = 'disc.volume';
+let VOLUME = (() => {
+  try {
+    const v = Number(localStorage.getItem(VOLUME_KEY));
+    return Number.isFinite(v) && v > 0 && v <= 1 ? v : 0.8;
+  } catch {
+    return 0.8;
+  }
+})();
 let player: Spotify.Player | null = null;
 let deviceId = '';
 let state: Spotify.PlaybackState | null = null;
@@ -148,6 +184,7 @@ async function poll() {
     try {
       const r = await fetchRemoteState();
       remoteDevice = r.device;
+      syncRemoteVolume();
       onState(r.state);
     } catch (err) {
       console.warn('[remote]', err);
@@ -354,6 +391,7 @@ function onState(s: Spotify.PlaybackState | null) {
   el.tDuration.textContent = fmt(s.duration);
 
   const t = s.track_window.current_track;
+  if (t && t.uri !== currentUri && isFlipped() && caseAlbum?.uri === t.album.uri) queueMicrotask(markCurrentTrack);
   if (t && t.uri !== currentUri) {
     const albumChanged = currentAlbumUri !== '' && t.album.uri !== currentAlbumUri;
     currentAlbumUri = t.album.uri;
@@ -554,6 +592,8 @@ async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState, animate
   if (large) void changeDisc(large, animate);
   else void releaseHold();
   void prefetchNextCover(s);
+  if (isFlipped()) void showCase();
+  if (!el.queue.hidden) void loadQueue();
   const palette = small ? await extractPalette(small) : null;
   if (currentUri !== t.uri) return; // skipped again while we were working
   const backdrop = palette?.backdrop ?? small ?? large;
@@ -961,6 +1001,7 @@ function wireMenu() {
     if (!el.menu.hidden) openMenu(false);
     if (!el.library.hidden) openLibrary(false);
     if (!el.devices.hidden) openDevices(false);
+    if (!el.queue.hidden) openQueue(false);
   });
 
   // Keep screen on
@@ -1043,6 +1084,213 @@ async function chooseDevice(d: Device) {
   } catch (err) {
     toast(`Could not switch to ${d.name} (${apiErrorText(err) || 'network'}).`);
   }
+}
+
+// ---------- Back of the CD case: album + tracklist ----------
+let caseAlbum: Album | null = null;
+const isFlipped = () => el.discFlip.classList.contains('flipped');
+
+function setFlipped(on: boolean) {
+  el.discFlip.classList.toggle('flipped', on);
+  el.caseBack.inert = !on;
+  el.disc.inert = on;
+  el.btnFlip.setAttribute('aria-pressed', String(on));
+  el.btnFlip.setAttribute('aria-label', on ? 'Show the disc' : 'Show the tracklist');
+  if (on) void showCase();
+}
+
+async function showCase() {
+  const t = state?.track_window.current_track;
+  if (!t) {
+    caseAlbum = null;
+    el.caseTitle.textContent = 'No disc';
+    el.caseSub.textContent = '';
+    el.caseStatus.textContent = 'Nothing is playing.';
+    el.caseTracks.replaceChildren();
+    return;
+  }
+  if (caseAlbum?.uri === t.album.uri) return markCurrentTrack();
+  el.caseTitle.textContent = t.album.name;
+  el.caseSub.textContent = t.artists.map((a) => a.name).join(', ');
+  el.caseSpineL.textContent = el.caseSpineR.textContent = `${t.artists[0]?.name ?? ''} — ${t.album.name}`;
+  el.caseStatus.textContent = 'Loading tracklist…';
+  el.caseTracks.replaceChildren();
+  try {
+    const album = await fetchAlbum(t.album.uri);
+    if (state?.track_window.current_track?.album.uri !== album.uri) return; // moved on meanwhile
+    caseAlbum = album;
+    renderCase(album);
+  } catch (err) {
+    console.warn('[album]', err);
+    el.caseStatus.textContent = `Could not load the tracklist (${apiErrorText(err) || 'network'}).`;
+  }
+}
+
+function renderCase(album: Album) {
+  const year = album.release_date?.slice(0, 4);
+  const artists = album.artists.map((a) => a.name).join(', ');
+  el.caseTitle.textContent = album.name;
+  el.caseSub.textContent = [artists, year].filter(Boolean).join(' · ');
+  el.caseSpineL.textContent = el.caseSpineR.textContent = `${album.artists[0]?.name ?? ''} — ${album.name}`;
+  el.caseStatus.textContent = album.tracks.length ? '' : 'No tracks.';
+  const multiDisc = album.tracks.some((t) => t.disc_number > 1);
+  el.caseTracks.replaceChildren(
+    ...album.tracks.map((tr) => {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'case-track';
+      b.dataset.uri = tr.uri;
+      if (tr.linked_from?.uri) b.dataset.linked = tr.linked_from.uri;
+      const n = document.createElement('span');
+      n.className = 'n';
+      n.textContent = multiDisc ? `${tr.disc_number}.${tr.track_number}` : String(tr.track_number);
+      const title = document.createElement('span');
+      title.className = 't';
+      title.textContent = tr.name;
+      const d = document.createElement('span');
+      d.className = 'd';
+      d.textContent = fmt(tr.duration_ms);
+      b.append(n, title, d);
+      b.setAttribute('aria-label', `Play ${tr.name}`);
+      b.addEventListener('click', () => void playFromAlbum(album, tr.uri));
+      li.append(b);
+      return li;
+    }),
+  );
+  markCurrentTrack();
+}
+
+function markCurrentTrack() {
+  const cur = state?.track_window.current_track;
+  const uris = new Set([cur?.uri, cur?.linked_from?.uri].filter(Boolean));
+  let currentEl: HTMLElement | null = null;
+  for (const b of el.caseTracks.querySelectorAll<HTMLElement>('.case-track')) {
+    const on = uris.has(b.dataset.uri) || (!!b.dataset.linked && uris.has(b.dataset.linked));
+    b.setAttribute('aria-current', String(on));
+    if (on) currentEl = b;
+  }
+  currentEl?.scrollIntoView({ block: 'nearest' });
+}
+
+async function playFromAlbum(album: Album, trackUri: string) {
+  if (mode === 'here') primeKeepAlive();
+  try {
+    const device = await targetDevice();
+    if (!device) return toast(mode === 'remote' ? 'Open the Spotify app on this phone first.' : 'The player is not ready yet.');
+    await remote.playContext(album.uri, device, trackUri);
+    if (mode === 'remote') pollSoon();
+  } catch (err) {
+    toast(`Could not play that track (${apiErrorText(err) || 'network'}).`);
+  }
+}
+
+// ---------- Up next ----------
+function openQueue(open: boolean) {
+  el.queue.hidden = !open;
+  el.sheetBackdrop.hidden = !open;
+  if (open) {
+    el.btnQueueClose.focus();
+    void loadQueue();
+  } else el.btnQueue.focus();
+}
+
+function queueRow(item: QueueItem, now = false) {
+  const li = document.createElement('li');
+  li.className = `queue-row${now ? ' now' : ''}`;
+  const thumb = document.createElement('span');
+  thumb.className = 'queue-thumb';
+  const imgs = item.album?.images ?? item.images ?? [];
+  const img = [...imgs].sort((a, b) => (a.width ?? 999) - (b.width ?? 999))[0];
+  if (img) thumb.style.backgroundImage = `url("${img.url}")`;
+  const text = document.createElement('span');
+  text.className = 'queue-text';
+  const title = document.createElement('span');
+  title.className = 'queue-title';
+  title.textContent = item.name;
+  const artist = document.createElement('span');
+  artist.className = 'queue-artist';
+  artist.textContent = item.artists?.map((a) => a.name).join(', ') ?? item.show?.name ?? '';
+  text.append(title, artist);
+  li.append(thumb, text);
+  return li;
+}
+
+async function loadQueue() {
+  el.queueStatus.textContent = el.queueList.childElementCount ? '' : 'Loading…';
+  try {
+    const { now, next } = await fetchQueue();
+    const rows: HTMLElement[] = [];
+    if (now) {
+      const label = document.createElement('li');
+      label.className = 'queue-label';
+      label.textContent = 'Now playing';
+      rows.push(label, queueRow(now, true));
+    }
+    if (next.length) {
+      const label = document.createElement('li');
+      label.className = 'queue-label';
+      label.textContent = 'Next';
+      rows.push(label, ...next.map((i) => queueRow(i)));
+    }
+    el.queueList.replaceChildren(...rows);
+    el.queueStatus.textContent = next.length ? '' : now ? 'Nothing queued after this song.' : 'Nothing is playing.';
+  } catch (err) {
+    el.queueStatus.textContent = `Could not load the queue (${apiErrorText(err) || 'network'}).`;
+  }
+}
+
+// ---------- Volume ----------
+let volumeTouchedAt = 0;
+let volumeTimer = 0;
+
+function paintVolume(percent: number) {
+  el.volume.value = String(Math.round(percent));
+  el.volume.style.setProperty('--pct', `${Math.round(percent)}%`);
+}
+
+/** Spotify app mode: follow the device's volume (unless the slider was just moved). */
+function syncRemoteVolume() {
+  const d = remoteDevice;
+  const supported = !!d && d.supports_volume !== false && d.volume_percent != null;
+  el.volumeRow.hidden = !supported;
+  if (supported && performance.now() - volumeTouchedAt > 2500) paintVolume(d!.volume_percent!);
+}
+
+function wireVolume() {
+  if (mode === 'here') paintVolume(VOLUME * 100);
+  else el.volumeRow.hidden = true; // shown once we know the device supports it
+  el.volume.addEventListener('input', () => {
+    const v = Number(el.volume.value);
+    volumeTouchedAt = performance.now();
+    paintVolume(v);
+    if (mode === 'here') {
+      VOLUME = Math.max(0.01, v / 100);
+      try {
+        localStorage.setItem(VOLUME_KEY, String(VOLUME));
+      } catch {
+        /* ignore */
+      }
+      if (!hold) void player?.setVolume(VOLUME);
+      return;
+    }
+    // Remote: at most ~4 requests a second while dragging.
+    if (volumeTimer) return;
+    volumeTimer = window.setTimeout(() => {
+      volumeTimer = 0;
+      void remote.setVolume(Number(el.volume.value), remoteDevice?.id).catch((err) => {
+        toast(`Could not change the volume (${apiErrorText(err) || 'network'}).`);
+      });
+    }, 250);
+  });
+}
+
+function wireCaseAndQueue() {
+  el.caseBack.inert = true;
+  el.btnFlip.addEventListener('click', () => setFlipped(!isFlipped()));
+  el.btnQueue.addEventListener('click', () => openQueue(true));
+  el.btnQueueClose.addEventListener('click', () => openQueue(false));
+  el.sheetBackdrop.addEventListener('click', () => !el.queue.hidden && openQueue(false));
 }
 
 function wireDevices() {
@@ -1151,6 +1399,8 @@ async function init() {
   wireMenu();
   wireLibrary();
   wireDevices();
+  wireCaseAndQueue();
+  wireVolume();
   requestAnimationFrame(tick);
 
   if (!hasClientId()) {

@@ -103,6 +103,17 @@ misbehaves inside the installed app on iPhone, log in once in Safari, then open 
 
 The choice is remembered per device.
 
+### Tracklist, queue, volume
+
+- **Flip the case** (the round button at the disc's corner): the disc turns around to show the
+  back of the CD case. It has the album, artist and year on the spines and front, and the full
+  tracklist with the current song highlighted. Tap a track to play the album from there. Flip
+  again to see the disc.
+- **Up next** (top bar): the song playing now and what's queued after it.
+- **Volume** (under the controls): in browser mode it sets the browser player's volume
+  (remembered). In Spotify app mode it sets the playing device's volume, and it's hidden if
+  that device doesn't allow remote volume control.
+
 ### Playlists, screen on, full screen
 
 - **Playlists** (the list button in the top bar): a grid of your playlists. Tap one to start it,

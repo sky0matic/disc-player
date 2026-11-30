@@ -3,7 +3,7 @@
   --accent: hsl(30 100% 72%);
   --text: #f4f1ea;
   --muted: rgba(244, 241, 234, 0.72);
-  --disc: min(78vw, 46vh, 440px);
+  --disc: min(78vw, 42vh, 440px);
   color-scheme: dark;
 }
 
@@ -257,16 +257,17 @@ button { font: inherit; color: inherit; }
     max-width: 1200px;
     display: grid;
     grid-template-columns: auto minmax(320px, 440px);
-    grid-template-rows: auto 1fr auto auto auto 1fr auto;
+    grid-template-rows: auto 1fr auto auto auto auto 1fr auto;
     column-gap: 64px;
     align-content: center;
   }
   .topbar { grid-column: 1 / -1; }
-  .disc-wrap { grid-column: 1; grid-row: 2 / 7; }
+  .disc-wrap { grid-column: 1; grid-row: 2 / 8; }
   .meta { grid-column: 2; grid-row: 3; }
   .progress { grid-column: 2; grid-row: 4; }
   .controls { grid-column: 2; grid-row: 5; }
-  .footer { grid-column: 1 / -1; grid-row: 7; }
+  .volume { grid-column: 2; grid-row: 6; }
+  .footer { grid-column: 1 / -1; grid-row: 8; }
   .title { font-size: 34px; white-space: normal; }
   .artist { font-size: 19px; }
 }
@@ -366,6 +367,102 @@ button { font: inherit; color: inherit; }
 .device-row[aria-current='true'] { color: var(--accent); }
 .device-row[aria-current='true'] .device-sub { color: var(--accent); opacity: 0.85; }
 
+/* ---------- Flip: disc on the front, back of the CD case behind ---------- */
+.disc-flip { position: relative; width: var(--disc); height: var(--disc); perspective: 1400px; }
+.disc-card {
+  position: relative; width: 100%; height: 100%;
+  transform-style: preserve-3d; transition: transform 0.7s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.disc-flip.flipped .disc-card { transform: rotateY(180deg); }
+.disc-flip .disc { position: absolute; inset: 0; width: 100%; height: 100%; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.disc-flip.flipped .disc { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .disc-card { transition: none; } }
+
+.case-back {
+  position: absolute; inset: 0; transform: rotateY(180deg);
+  backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  display: grid; grid-template-columns: 7% 1fr 7%;
+  border-radius: 6px; overflow: hidden;
+  background:
+    linear-gradient(135deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.04) 30%, rgba(255,255,255,0) 45%),
+    color-mix(in srgb, var(--bg) 75%, #000);
+  box-shadow: 0 24px 50px rgba(0,0,0,0.5), inset 0 0 0 1px rgba(255,255,255,0.18), inset 0 0 0 4px rgba(0,0,0,0.25);
+}
+.case-spine {
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+  background: color-mix(in srgb, var(--bg) 55%, #000);
+  border-inline: 1px solid rgba(255,255,255,0.1);
+}
+.case-spine > span {
+  writing-mode: vertical-rl; white-space: nowrap; font-size: clamp(9px, calc(var(--disc) * 0.028), 13px);
+  font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; color: rgba(255,255,255,0.75);
+}
+.case-spine.left > span { transform: rotate(180deg); }
+.case-body { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 6% 6% 3%; }
+.case-head { margin-bottom: 4%; }
+.case-title {
+  margin: 0; font-family: 'Space Grotesk', Inter, sans-serif; font-weight: 700;
+  font-size: clamp(15px, calc(var(--disc) * 0.06), 24px); line-height: 1.15;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.case-sub { margin: 4px 0 0; font-size: clamp(11px, calc(var(--disc) * 0.035), 14px); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.case-status { margin: 0; font-size: 13px; color: var(--muted); }
+.case-status:empty { display: none; }
+.case-tracks {
+  list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; min-height: 0;
+  border-top: 1px solid rgba(255,255,255,0.14); scrollbar-width: thin;
+  padding-bottom: 44px; /* last rows can scroll clear of the flip button */
+}
+.case-track {
+  width: 100%; display: grid; grid-template-columns: 2.2em 1fr auto; align-items: baseline; gap: 6px;
+  min-height: 34px; padding: 6px 4px; border: 0; border-bottom: 1px solid rgba(255,255,255,0.06);
+  background: none; color: var(--text); font: inherit; font-size: clamp(12px, calc(var(--disc) * 0.036), 14px);
+  text-align: left; cursor: pointer;
+}
+.case-track:hover { background: rgba(255,255,255,0.05); }
+.case-track .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+.case-track .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.case-track .d { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.9em; }
+.case-track[aria-current='true'] { color: var(--accent); }
+.case-track[aria-current='true'] .n, .case-track[aria-current='true'] .d { color: var(--accent); }
+
+.flip-btn {
+  position: absolute; right: 0; bottom: 0; z-index: 2;
+  width: 44px; height: 44px; border: 0; border-radius: 50%; cursor: pointer;
+  display: grid; place-items: center; color: var(--text);
+  background: rgba(18, 17, 24, 0.72); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(0,0,0,0.4), inset 0 0 0 1px rgba(255,255,255,0.12);
+}
+.flip-btn:hover { background: rgba(30, 29, 38, 0.85); }
+
+/* ---------- Volume ---------- */
+.volume { display: flex; align-items: center; gap: 10px; margin-top: 6px; color: var(--muted); }
+.volume .vol-icon { flex: none; }
+#volume {
+  --pct: 80%;
+  -webkit-appearance: none; appearance: none; flex: 1;
+  height: 32px; margin: 0; background: none; cursor: pointer;
+}
+#volume::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--text) var(--pct), rgba(255,255,255,0.2) var(--pct));
+}
+#volume::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.2); }
+#volume::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--text); }
+#volume::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--text); border: 0; }
+#volume::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--text); border: 0; }
+
+/* ---------- Queue ---------- */
+.queue-list { list-style: none; margin: 0; padding: 4px 12px 12px; overflow-y: auto; }
+.queue-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 8px; border-radius: 10px; }
+.queue-row + .queue-row { border-top: 1px solid rgba(255,255,255,0.05); }
+.queue-thumb { width: 44px; height: 44px; border-radius: 6px; flex: none; background: rgba(255,255,255,0.08) center / cover no-repeat; }
+.queue-text { min-width: 0; flex: 1; }
+.queue-title { display: block; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-artist { display: block; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-row.now .queue-title { color: var(--accent); }
+.queue-label { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 10px 8px 4px; }
+
 /* ======================================================================
    OBS overlay (?overlay): only the spinning CD, transparent background,
    sized to the browser source. Fades out when nothing is playing.
@@ -397,3 +494,5 @@ html.overlay .screen-center { padding: 12px; gap: 10px; }
 html.overlay .screen-center h1 { font-size: 20px; }
 html.overlay .hero-disc { width: 80px; height: 80px; }
 html.overlay #screen-login, html.overlay #screen-start { background: rgba(14, 13, 18, 0.88); border-radius: 16px; }
+html.overlay .flip-btn, html.overlay .case-back, html.overlay .volume { display: none !important; }
+html.overlay .disc-flip { width: var(--disc); height: var(--disc); }

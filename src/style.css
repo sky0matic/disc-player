@@ -463,6 +463,22 @@ button { font: inherit; color: inherit; }
 .queue-row.now .queue-title { color: var(--accent); }
 .queue-label { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 10px 8px 4px; }
 
+/* Playlist sheet sections and special covers */
+.grid-label {
+  grid-column: 1 / -1; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--muted); padding-top: 6px;
+}
+.grid-note { grid-column: 1 / -1; font-size: 14px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.playlist-cover.cover-liked, .playlist-cover.cover-dj { display: grid; place-items: center; color: #fff; }
+.playlist-cover.cover-liked { background: linear-gradient(135deg, #4b2bd6 0%, #8b7bf0 60%, #c9e8e0 100%); }
+.playlist-cover.cover-dj { background: radial-gradient(circle at 30% 30%, #26d0b2 0%, #0d6f73 55%, #0a2c3d 100%); }
+.playlist-cover.cover-dj span { font-family: 'Space Grotesk', Inter, sans-serif; font-weight: 700; font-size: 34px; letter-spacing: 0.02em; }
+.playlist-cover.cover-mix { position: relative; }
+.playlist-cover.cover-mix::after {
+  content: 'MIX'; position: absolute; left: 8px; bottom: 8px; padding: 2px 6px; border-radius: 4px;
+  background: rgba(0,0,0,0.65); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: #fff;
+}
+
 /* ======================================================================
    OBS overlay (?overlay): only the spinning CD, transparent background,
    sized to the browser source. Fades out when nothing is playing.

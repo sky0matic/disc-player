@@ -116,8 +116,13 @@ The choice is remembered per device.
 
 ### Playlists, screen on, full screen
 
-- **Playlists** (the list button in the top bar): a grid of your playlists. Tap one to start it,
-  in this browser or in the Spotify app, depending on the mode.
+- **Library** (the list button in the top bar): tap anything to start it, in this browser or in
+  the Spotify app, depending on the mode.
+  - **Liked Songs** and **DJ** tiles. DJ may only start on the Spotify app, not in the browser.
+  - **Recently played mixes:** Spotify's made-for-you playlists (Daily Mix, Discover Weekly, …)
+    you played recently. Spotify doesn't let apps read their names or covers, so they show the
+    last song you heard from each.
+  - **Your playlists:** the ones you made or follow.
 - **Keep screen on** (⋮ menu): stops the phone from dimming or locking while Disc Player is open.
   Uses the Screen Wake Lock API and turns back on when you return to the app.
 - **Full screen** (⋮ menu): hides the status and navigation bars. Not offered on iPhone, which

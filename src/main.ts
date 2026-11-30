@@ -10,7 +10,10 @@ import {
   type QueueItem,
   fetchAlbum,
   fetchNextImages,
+  fetchMyId,
   fetchPlaylistName,
+  fetchRecentPlaylistContexts,
+  type RecentContext,
   fetchPlaylists,
   fetchQueue,
   fetchRemoteState,
@@ -351,6 +354,7 @@ function onState(s: Spotify.PlaybackState | null) {
   const startedPlaying = !!s && !s.paused && (!state || state.paused);
   const newTrack = !!s && s.track_window.current_track?.uri !== state?.track_window.current_track?.uri;
   state = s;
+  if (learnLikedUntil) learnLikedContext(s?.context?.uri);
   if (mode === 'here') {
     keepAlive(!!s && !s.paused);
     updatePositionState(s);
@@ -635,6 +639,29 @@ const unlikedHere = new Set<string>();
 const LIKED_NAMES = /^(liked songs|titres lik[ée]s|chansons aim[ée]es|canciones que te gustan|lieblingssongs|músicas curtidas|brani che ti piacciono|gelikete nummers)$/i;
 const likedPlaylist = new Map<string, boolean>(); // playlist URI → is it Liked Songs?
 
+// The playlist address Spotify reports for Liked Songs, learned when the app starts them.
+const LIKED_CTX_KEY = 'disc.likedContext';
+let likedContextUri = (() => {
+  try {
+    return localStorage.getItem(LIKED_CTX_KEY) ?? '';
+  } catch {
+    return '';
+  }
+})();
+let learnLikedUntil = 0;
+function learnLikedContext(uri: string | null | undefined) {
+  if (!uri || performance.now() > learnLikedUntil || /:collection(:|$)/.test(uri)) return;
+  learnLikedUntil = 0;
+  likedContextUri = uri;
+  try {
+    localStorage.setItem(LIKED_CTX_KEY, uri);
+  } catch {
+    /* ignore */
+  }
+  debugLine(`learned Liked Songs = ${uri}`);
+  void refreshLiked();
+}
+
 function checkLikedPlaylist(uri: string) {
   if (likedPlaylist.has(uri)) return;
   likedPlaylist.set(uri, false); // don't ask twice
@@ -652,6 +679,7 @@ const fromLikedSongs = () => {
   const ctx = state?.context as { uri?: string | null; metadata?: { context_type?: string } | null } | undefined;
   const uri = ctx?.uri ?? '';
   if (/:collection(:|$)/.test(uri) || ctx?.metadata?.context_type === 'collection') return true;
+  if (likedContextUri && uri === likedContextUri) return true;
   if (uri.startsWith('spotify:playlist:')) {
     checkLikedPlaylist(uri);
     return likedPlaylist.get(uri) === true;
@@ -1359,6 +1387,9 @@ function wireDevices() {
 
 // ---------- Playlist picker ----------
 let playlists: Playlist[] | null = null;
+let recentMixes: RecentContext[] = [];
+let recentNeedsScope = false;
+const DJ_URI = 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq';
 let playlistsAt = 0;
 
 function openLibrary(open: boolean) {
@@ -1375,7 +1406,16 @@ async function loadPlaylists() {
   el.libraryStatus.textContent = 'Loading…';
   el.libraryGrid.replaceChildren();
   try {
+    const recent = fetchRecentPlaylistContexts().catch((err) => {
+      recentNeedsScope = err instanceof ApiError && err.status === 403 && /scope/i.test(err.message);
+      console.warn('[recent]', err);
+      return [] as RecentContext[];
+    });
     playlists = await fetchPlaylists();
+    // Recently played playlists that aren't in the user's own list are Spotify's
+    // mixes (Daily Mix, Discover Weekly…), which Spotify doesn't let us name.
+    const own = new Set(playlists.map((p) => p.uri));
+    recentMixes = (await recent).filter((r) => !own.has(r.uri) && r.uri !== DJ_URI && r.uri !== likedContextUri);
     playlistsAt = performance.now();
     renderPlaylists();
   } catch (err) {
@@ -1395,33 +1435,138 @@ async function loadPlaylists() {
   }
 }
 
+function sectionLabel(text: string) {
+  const li = document.createElement('li');
+  li.className = 'grid-label';
+  li.textContent = text;
+  return li;
+}
+
+function tile(opts: { name: string; meta: string; cover?: string; coverClass?: string; coverText?: string; onPlay: () => void }) {
+  const li = document.createElement('li');
+  const b = document.createElement('button');
+  b.className = 'playlist';
+  b.type = 'button';
+  const cover = document.createElement('span');
+  cover.className = `playlist-cover${opts.coverClass ? ` ${opts.coverClass}` : ''}`;
+  if (opts.cover) cover.style.backgroundImage = `url("${opts.cover}")`;
+  if (opts.coverText) cover.innerHTML = opts.coverText;
+  const name = document.createElement('span');
+  name.className = 'playlist-name';
+  name.textContent = opts.name;
+  const meta = document.createElement('span');
+  meta.className = 'playlist-meta';
+  meta.textContent = opts.meta;
+  b.append(cover, name, meta);
+  b.setAttribute('aria-label', `Play ${opts.name}`);
+  b.addEventListener('click', opts.onPlay);
+  li.append(b);
+  return li;
+}
+
 function renderPlaylists() {
   const list = playlists ?? [];
-  el.libraryStatus.textContent = list.length ? '' : 'No playlists yet.';
-  el.libraryGrid.replaceChildren(
-    ...list.map((p) => {
-      const li = document.createElement('li');
-      const b = document.createElement('button');
-      b.className = 'playlist';
-      b.type = 'button';
-      const cover = document.createElement('span');
-      cover.className = 'playlist-cover';
-      const img = (p.images ?? []).slice().sort((a, c) => (a.width ?? 999) - (c.width ?? 999)).find((i) => (i.width ?? 300) >= 200) ?? p.images?.[0];
-      if (img) cover.style.backgroundImage = `url("${img.url}")`;
-      const name = document.createElement('span');
-      name.className = 'playlist-name';
-      name.textContent = p.name;
-      const meta = document.createElement('span');
-      meta.className = 'playlist-meta';
-      const total = p.items?.total ?? p.tracks?.total;
-      meta.textContent = total != null ? `${total} songs` : (p.owner?.display_name ?? '');
-      b.append(cover, name, meta);
-      b.setAttribute('aria-label', `Play ${p.name}`);
-      b.addEventListener('click', () => void playPlaylist(p));
-      li.append(b);
-      return li;
+  el.libraryStatus.textContent = '';
+  const rows: HTMLElement[] = [];
+
+  rows.push(
+    tile({
+      name: 'Liked Songs',
+      meta: 'Your library',
+      coverClass: 'cover-liked',
+      coverText: '<svg viewBox="0 0 24 24" width="42%" height="42%" fill="currentColor" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>',
+      onPlay: () => void playLikedSongs(),
+    }),
+    tile({
+      name: 'DJ',
+      meta: 'Spotify DJ',
+      coverClass: 'cover-dj',
+      coverText: '<span>DJ</span>',
+      onPlay: () => void playUri(DJ_URI, 'DJ'),
     }),
   );
+
+  if (recentMixes.length || recentNeedsScope) {
+    rows.push(sectionLabel('Recently played mixes'));
+    if (recentNeedsScope) {
+      const li = document.createElement('li');
+      li.className = 'grid-note';
+      li.textContent = 'Disc Player needs permission to see what you played recently. ';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pill small';
+      b.textContent = 'Reconnect Spotify';
+      b.addEventListener('click', () => void login());
+      li.append(b);
+      rows.push(li);
+    }
+    for (const m of recentMixes) {
+      rows.push(
+        tile({
+          name: 'Spotify mix',
+          meta: `Last played: ${m.lastSong} — ${m.lastArtist}`,
+          cover: m.cover,
+          coverClass: 'cover-mix',
+          onPlay: () => void playUri(m.uri, 'this mix'),
+        }),
+      );
+    }
+  }
+
+  rows.push(sectionLabel('Your playlists'));
+  if (!list.length) {
+    const li = document.createElement('li');
+    li.className = 'grid-note';
+    li.textContent = 'No playlists yet.';
+    rows.push(li);
+  }
+  for (const p of list) {
+    const img = (p.images ?? []).slice().sort((a, c) => (a.width ?? 999) - (c.width ?? 999)).find((i) => (i.width ?? 300) >= 200) ?? p.images?.[0];
+    const total = p.items?.total ?? p.tracks?.total;
+    rows.push(
+      tile({
+        name: p.name,
+        meta: total != null ? `${total} songs` : (p.owner?.display_name ?? ''),
+        cover: img?.url,
+        onPlay: () => void playPlaylist(p),
+      }),
+    );
+  }
+  el.libraryGrid.replaceChildren(...rows);
+}
+
+/** Start any context (playlist, album, collection) on the current device. */
+async function playUri(uri: string, label: string): Promise<boolean> {
+  openLibrary(false);
+  if (mode === 'here') primeKeepAlive();
+  try {
+    const device = await targetDevice();
+    if (!device) {
+      toast(mode === 'remote' ? 'Open the Spotify app on this phone first, then pick again.' : 'The player is not ready yet.');
+      return false;
+    }
+    await remote.playContext(uri, device);
+    toast(`Playing ${label}`);
+    if (mode === 'remote') pollSoon();
+    return true;
+  } catch (err) {
+    console.warn('[play]', uri, err);
+    toast(`Could not start ${label} (${apiErrorText(err) || 'network'}).`);
+    return false;
+  }
+}
+
+/** Liked Songs: start the collection, and learn which address Spotify reports for it. */
+async function playLikedSongs() {
+  try {
+    const id = await fetchMyId();
+    learnLikedUntil = performance.now() + 20_000;
+    const ok = await playUri(`spotify:user:${id}:collection`, 'Liked Songs');
+    if (!ok && likedContextUri) await playUri(likedContextUri, 'Liked Songs');
+  } catch (err) {
+    if (likedContextUri) await playUri(likedContextUri, 'Liked Songs');
+    else toast(`Could not start Liked Songs (${apiErrorText(err) || 'network'}).`);
+  }
 }
 
 async function playPlaylist(p: Playlist) {

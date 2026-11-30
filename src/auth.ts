@@ -16,6 +16,7 @@ const SCOPES = [
   'user-library-modify', // like / unlike
   'playlist-read-private', // playlist picker: your playlists
   'playlist-read-collaborative', // …and collaborative ones
+  'user-read-recently-played', // playlist sheet: recently played Spotify mixes
 ];
 
 const TOKEN_KEY = 'disc.tokens';

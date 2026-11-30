@@ -197,3 +197,44 @@ export async function fetchPlaylistName(playlistUri: string): Promise<string> {
   const r = await api<{ name?: string }>(`/playlists/${id}?fields=name`);
   return r?.name ?? '';
 }
+
+/** The user's Spotify id (for their Liked Songs context URI). */
+let meId = '';
+export async function fetchMyId(): Promise<string> {
+  if (meId) return meId;
+  const r = await api<{ id: string }>('/me');
+  meId = r?.id ?? '';
+  return meId;
+}
+
+export interface RecentContext {
+  uri: string;
+  lastSong: string;
+  lastArtist: string;
+  cover?: string;
+  playedAt: string;
+}
+
+/** Playlists the user played recently (newest first), with the last song heard from each. */
+export async function fetchRecentPlaylistContexts(): Promise<RecentContext[]> {
+  type Item = {
+    played_at: string;
+    context: { type: string; uri: string } | null;
+    track: { name: string; artists: { name: string }[]; album: { images: { url: string; width: number | null }[] } };
+  };
+  const r = await api<{ items: Item[] }>('/me/player/recently-played?limit=50');
+  const seen = new Map<string, RecentContext>();
+  for (const it of r?.items ?? []) {
+    const uri = it.context?.uri;
+    if (!uri || !uri.startsWith('spotify:playlist:') || seen.has(uri)) continue;
+    const img = [...(it.track.album.images ?? [])].sort((a, b) => (a.width ?? 999) - (b.width ?? 999)).find((i) => (i.width ?? 300) >= 200);
+    seen.set(uri, {
+      uri,
+      lastSong: it.track.name,
+      lastArtist: it.track.artists[0]?.name ?? '',
+      cover: img?.url ?? it.track.album.images[0]?.url,
+      playedAt: it.played_at,
+    });
+  }
+  return [...seen.values()];
+}

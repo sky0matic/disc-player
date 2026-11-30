@@ -149,6 +149,7 @@ export interface Album {
   artists: { name: string }[];
   release_date?: string;
   total_tracks?: number;
+  upc?: string;
   tracks: AlbumTrack[];
 }
 
@@ -160,7 +161,7 @@ export async function fetchAlbum(albumUri: string): Promise<Album> {
   if (hit) return hit;
   const id = albumUri.split(':').pop() ?? '';
   type Page = { items: AlbumTrack[]; next: string | null };
-  const r = await api<Omit<Album, 'tracks'> & { tracks?: Page; items?: Page }>(`/albums/${id}`);
+  const r = await api<Omit<Album, 'tracks' | 'upc'> & { tracks?: Page; items?: Page; external_ids?: { upc?: string } }>(`/albums/${id}`);
   if (!r) throw new Error('album not found');
   const first = r.tracks ?? r.items ?? { items: [], next: null };
   const tracks = [...first.items];
@@ -170,7 +171,15 @@ export async function fetchAlbum(albumUri: string): Promise<Album> {
     tracks.push(...page.items);
     if (!page.next) break;
   }
-  const album: Album = { uri: r.uri, name: r.name, artists: r.artists, release_date: r.release_date, total_tracks: r.total_tracks, tracks };
+  const album: Album = {
+    uri: r.uri,
+    name: r.name,
+    artists: r.artists,
+    release_date: r.release_date,
+    total_tracks: r.total_tracks,
+    upc: r.external_ids?.upc,
+    tracks,
+  };
   albumCache.set(albumUri, album);
   return album;
 }

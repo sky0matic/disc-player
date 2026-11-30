@@ -2,6 +2,7 @@ import './style.css';
 import { getAccessToken, handleRedirect, hasClientId, isLoggedIn, login, logout } from './auth';
 import { ApiError, apiErrorText, spotify } from './api';
 import { extractPalette } from './color';
+import { type PhysicalArt, cachedPhysicalArt, findPhysicalArt } from './artwork';
 import { keepAlive, primeKeepAlive, reclaimMediaSession } from './media';
 import {
   type Album,
@@ -58,7 +59,11 @@ const el = {
   caseTracks: $('case-tracks'),
   caseSpineL: $('case-spine-l'),
   caseSpineR: $('case-spine-r'),
-  btnFlip: $<HTMLButtonElement>('btn-flip'),
+  jacketArt: $('jacket-art'),
+  backFace: $('back-face'),
+  backScan: $<HTMLImageElement>('back-scan'),
+  btnBackSwitch: $<HTMLButtonElement>('btn-back-switch'),
+  viewButtons: [...document.querySelectorAll<HTMLButtonElement>('.view-toggle button')],
   btnQueue: $<HTMLButtonElement>('btn-queue'),
   queue: $('queue'),
   queueList: $('queue-list'),
@@ -430,7 +435,7 @@ async function preload(url: string) {
 
 let discArtUrl = '';
 let artFront = 0; // which of the two cover layers is showing
-function setDiscArt(url: string) {
+function setDiscArt(url: string, scan = false) {
   if (url === discArtUrl) return;
   discArtUrl = url;
   const back = el.discArts[artFront ^ 1];
@@ -440,6 +445,7 @@ function setDiscArt(url: string) {
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
       if (discArtUrl !== url) return;
+      el.disc.classList.toggle('scan', scan); // real disc scan: no drawn silver ring
       back.classList.remove('standby');
       front.classList.add('standby');
       artFront ^= 1;
@@ -449,6 +455,7 @@ function setDiscArt(url: string) {
 
 let swapping = false;
 let pendingArt = '';
+let pendingScan = false;
 
 // While a disc is being changed the new song must not be heard: mute + pause the
 // moment the new album shows up, and restart it from 0:00 once the disc is in.
@@ -485,13 +492,14 @@ async function releaseHold() {
 /** Put a new album on the disc; with a little disc-change animation when the album changed. */
 let pendingReady: Promise<void> = Promise.resolve();
 
-async function changeDisc(url: string, animate: boolean, ready: Promise<void> = preload(url)) {
+async function changeDisc(url: string, animate: boolean, ready: Promise<void> = preload(url), scan = false) {
   pendingArt = url;
+  pendingScan = scan;
   pendingReady = ready;
   if (swapping) return; // the running swap picks up pendingArt and releases the hold
   if (!animate || reducedMotion || screens.player.hidden || document.visibilityState !== 'visible') {
     await ready;
-    if (pendingArt === url) setDiscArt(url);
+    if (pendingArt === url) setDiscArt(url, scan);
     await releaseHold();
     return;
   }
@@ -500,9 +508,51 @@ async function changeDisc(url: string, animate: boolean, ready: Promise<void> = 
     await swapOnDisc();
   } finally {
     swapping = false;
-    setDiscArt(pendingArt);
+    setDiscArt(pendingArt, pendingScan);
   }
   await releaseHold();
+}
+
+// ---------- Real CD / back scans (Cover Art Archive) ----------
+let physicalFor = ''; // album the scans below belong to
+
+/** Put the disc (real scan if known, else the cover) and the back for a new album. */
+function discForAlbum(t: Spotify.Track, cover: string, animate: boolean) {
+  const albumUri = t.album.uri;
+  const cached = cachedPhysicalArt(albumUri); // undefined = never looked up
+  physicalFor = albumUri;
+  el.jacketArt.style.backgroundImage = `url("${cover}")`;
+  applyBack(cached?.back);
+  const discUrl = cached?.cd ?? cover;
+  void changeDisc(discUrl, animate, preload(discUrl), !!cached?.cd);
+  if (cached === undefined) void lookupPhysical(t, albumUri);
+}
+
+async function lookupPhysical(t: Spotify.Track, albumUri: string) {
+  let upc: string | undefined;
+  try {
+    upc = (await fetchAlbum(albumUri)).upc;
+  } catch {
+    /* no barcode: search by name instead */
+  }
+  const art: PhysicalArt | null = await findPhysicalArt({ uri: albumUri, name: t.album.name, artist: t.artists[0]?.name ?? '', upc });
+  if (physicalFor !== albumUri || !art) return;
+  applyBack(art.back);
+  if (art.cd) {
+    await preload(art.cd);
+    while (swapping) await new Promise((r) => setTimeout(r, 100)); // let a disc change finish
+    if (physicalFor === albumUri) setDiscArt(art.cd, true);
+  }
+}
+
+function applyBack(url?: string) {
+  el.backFace.classList.toggle('scan', !!url);
+  el.backFace.classList.remove('show-list');
+  el.btnBackSwitch.hidden = !url;
+  el.btnBackSwitch.textContent = 'Tracklist';
+  el.backScan.hidden = !url;
+  if (url) el.backScan.src = url;
+  else el.backScan.removeAttribute('src');
 }
 
 /** Main view: the old disc rolls off to the right and the new one rolls in from the left,
@@ -545,7 +595,7 @@ async function overlayTrackChange(t: Spotify.Track, animate: boolean) {
   currentUri = t.uri;
   const large = [...t.album.images].sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]?.url;
   if (!large) return;
-  void changeDisc(large, animate);
+  discForAlbum(t, large, animate);
   void prefetchNextCover();
 }
 
@@ -599,7 +649,7 @@ async function onTrackChange(t: Spotify.Track, s: Spotify.PlaybackState, animate
 
   // Start the disc change right away (the cover loads during the roll-out); the
   // colours and background are worked out alongside and applied a bit later.
-  if (large) void changeDisc(large, animate);
+  if (large) discForAlbum(t, large, animate);
   else void releaseHold();
   void prefetchNextCover(s);
   if (isFlipped()) void showCase();
@@ -1173,15 +1223,39 @@ async function chooseDevice(d: Device) {
 
 // ---------- Back of the CD case: album + tracklist ----------
 let caseAlbum: Album | null = null;
-const isFlipped = () => el.discFlip.classList.contains('flipped');
+type View = 'cd' | 'jacket' | 'back';
+const VIEW_KEY = 'disc.view';
+let view: View = 'cd';
+const isFlipped = () => view === 'back';
 
-function setFlipped(on: boolean) {
-  el.discFlip.classList.toggle('flipped', on);
-  el.caseBack.inert = !on;
-  el.disc.inert = on;
-  el.btnFlip.setAttribute('aria-pressed', String(on));
-  el.btnFlip.setAttribute('aria-label', on ? 'Show the disc' : 'Show the tracklist');
-  if (on) void showCase();
+/** The view chosen last time (the OBS overlay always shows the disc). */
+function applySavedView() {
+  if (overlay) return setView('cd', false);
+  let saved: View = 'cd';
+  try {
+    const v = localStorage.getItem(VIEW_KEY);
+    if (v === 'jacket' || v === 'back') saved = v;
+  } catch {
+    /* ignore */
+  }
+  setView(saved, false);
+}
+
+function setView(v: View, remember = true) {
+  view = v;
+  el.discFlip.classList.toggle('flipped', v === 'back');
+  el.discFlip.classList.toggle('view-jacket', v === 'jacket');
+  el.backFace.inert = v !== 'back';
+  el.disc.inert = v !== 'cd';
+  for (const b of el.viewButtons) b.setAttribute('aria-checked', String(b.dataset.view === v));
+  if (remember) {
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* ignore */
+    }
+  }
+  if (v === 'back') void showCase();
 }
 
 async function showCase() {
@@ -1371,8 +1445,13 @@ function wireVolume() {
 }
 
 function wireCaseAndQueue() {
-  el.caseBack.inert = true;
-  el.btnFlip.addEventListener('click', () => setFlipped(!isFlipped()));
+  for (const b of el.viewButtons) b.addEventListener('click', () => setView(b.dataset.view as View));
+  el.btnBackSwitch.addEventListener('click', () => {
+    const list = el.backFace.classList.toggle('show-list');
+    el.btnBackSwitch.textContent = list ? 'Back cover' : 'Tracklist';
+  });
+  el.backScan.addEventListener('error', () => applyBack(undefined)); // broken scan: show the tracklist
+  el.backFace.inert = true;
   el.btnQueue.addEventListener('click', () => openQueue(true));
   el.btnQueueClose.addEventListener('click', () => openQueue(false));
   el.sheetBackdrop.addEventListener('click', () => !el.queue.hidden && openQueue(false));
@@ -1627,6 +1706,7 @@ async function init() {
     const q = new URLSearchParams(location.search);
     if (q.get('shadow') === '0') document.documentElement.classList.add('no-shadow');
   }
+  applySavedView();
 
   if (!isLoggedIn()) {
     show('login');

@@ -252,7 +252,7 @@ button { font: inherit; color: inherit; }
 
 /* Wide screens (desktop, TV): disc left, info right */
 @media (min-width: 900px) and (min-aspect-ratio: 4/3) {
-  :root { --disc: min(42vw, 70vh, 620px); }
+  :root { --disc: min(42vw, calc(100vh - 250px), 620px); }
   .screen-player {
     max-width: 1200px;
     display: grid;
@@ -368,7 +368,7 @@ button { font: inherit; color: inherit; }
 .device-row[aria-current='true'] .device-sub { color: var(--accent); opacity: 0.85; }
 
 /* ---------- Flip: disc on the front, back of the CD case behind ---------- */
-.disc-flip { position: relative; width: var(--disc); height: var(--disc); perspective: 1400px; }
+.disc-flip { position: relative; flex: none; width: var(--disc); height: var(--disc); perspective: 1400px; }
 .disc-card {
   position: relative; width: 100%; height: 100%;
   transform-style: preserve-3d; transition: transform 0.7s cubic-bezier(0.3, 0.7, 0.2, 1);

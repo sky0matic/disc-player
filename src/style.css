@@ -3,7 +3,7 @@
   --accent: hsl(30 100% 72%);
   --text: #f4f1ea;
   --muted: rgba(244, 241, 234, 0.72);
-  --disc: min(78vw, 38vh, 440px);
+  --disc: min(84vw, 44vh, 480px);
   color-scheme: dark;
 }
 
@@ -252,7 +252,7 @@ button { font: inherit; color: inherit; }
 
 /* Wide screens (desktop, TV): disc left, info right */
 @media (min-width: 900px) and (min-aspect-ratio: 4/3) {
-  :root { --disc: min(42vw, calc(100vh - 250px), 620px); }
+  :root { --disc: min(42vw, calc(100vh - 190px), 620px); }
   .screen-player {
     max-width: 1200px;
     display: grid;
@@ -463,8 +463,6 @@ button { font: inherit; color: inherit; }
 .queue-label { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 10px 8px 4px; }
 
 /* ---------- CD / Jacket / Back ---------- */
-.view-toggle { width: min(var(--disc), 300px); grid-template-columns: repeat(3, 1fr); }
-.view-toggle button { min-height: 36px; font-size: 13px; }
 
 .back-face {
   position: absolute; inset: 0; transform: rotateY(180deg);
@@ -550,6 +548,6 @@ html.overlay .hero-disc { width: 80px; height: 80px; }
 html.overlay #screen-login, html.overlay #screen-start { background: rgba(14, 13, 18, 0.88); border-radius: 16px; }
 html.overlay .flip-btn, html.overlay .case-back, html.overlay .volume { display: none !important; }
 html.overlay .disc-flip { width: var(--disc); height: var(--disc); }
-html.overlay .view-toggle, html.overlay .jacket, html.overlay .back-face { display: none !important; }
+html.overlay .jacket, html.overlay .back-face { display: none !important; }
 html.overlay.no-shadow .disc-flip::before { display: none; }
 html.overlay .screen-player.idle .disc-flip::before { opacity: 0; transition: opacity 0.8s ease; }

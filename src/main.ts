@@ -60,7 +60,8 @@ const el = {
   caseSpineR: $('case-spine-r'),
   jacketArt: $('jacket-art'),
   backFace: $('back-face'),
-  viewButtons: [...document.querySelectorAll<HTMLButtonElement>('.view-toggle button')],
+  btnView: document.getElementById('btn-view') as HTMLButtonElement,
+  viewIcon: document.getElementById('view-icon') as unknown as SVGSVGElement,
   btnQueue: $<HTMLButtonElement>('btn-queue'),
   queue: $('queue'),
   queueList: $('queue-list'),
@@ -1200,6 +1201,14 @@ type View = 'cd' | 'jacket' | 'back';
 const VIEW_KEY = 'disc.view';
 let view: View = 'cd';
 const isFlipped = () => view === 'back';
+const VIEW_ORDER: View[] = ['cd', 'jacket', 'back'];
+const VIEW_NAMES: Record<View, string> = { cd: 'CD', jacket: 'Jacket', back: 'Back' };
+/** Top-bar icon for the view being shown. */
+const VIEW_ICONS: Record<View, string> = {
+  cd: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>',
+  jacket: '<rect x="3.5" y="3.5" width="17" height="17" rx="1.5"/><path d="M7 3.5v17"/>',
+  back: '<rect x="3.5" y="3.5" width="17" height="17" rx="1.5"/><path d="M8 9h8M8 12.5h8M8 16h5"/>',
+};
 
 /** The view chosen last time (the OBS overlay always shows the disc). */
 function applySavedView() {
@@ -1220,7 +1229,10 @@ function setView(v: View, remember = true) {
   el.discFlip.classList.toggle('view-jacket', v === 'jacket');
   el.backFace.inert = v !== 'back';
   el.disc.inert = v !== 'cd';
-  for (const b of el.viewButtons) b.setAttribute('aria-checked', String(b.dataset.view === v));
+  const next = VIEW_ORDER[(VIEW_ORDER.indexOf(v) + 1) % VIEW_ORDER.length];
+  el.viewIcon.innerHTML = VIEW_ICONS[v];
+  el.btnView.setAttribute('aria-label', `Showing: ${VIEW_NAMES[v]}. Switch to ${VIEW_NAMES[next]}`);
+  el.btnView.title = `${VIEW_NAMES[v]} · tap for ${VIEW_NAMES[next]}`;
   if (remember) {
     try {
       localStorage.setItem(VIEW_KEY, v);
@@ -1418,7 +1430,7 @@ function wireVolume() {
 }
 
 function wireCaseAndQueue() {
-  for (const b of el.viewButtons) b.addEventListener('click', () => setView(b.dataset.view as View));
+  el.btnView.addEventListener('click', () => setView(VIEW_ORDER[(VIEW_ORDER.indexOf(view) + 1) % VIEW_ORDER.length]));
   el.backFace.inert = true;
   el.btnQueue.addEventListener('click', () => openQueue(true));
   el.btnQueueClose.addEventListener('click', () => openQueue(false));

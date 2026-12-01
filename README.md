@@ -105,7 +105,7 @@ The choice is remembered per device.
 
 ### Tracklist, queue, volume
 
-- **CD / Jacket / Back** (the toggle under the disc, remembered):
+- **CD / Jacket / Back** (the disc button in the top bar cycles through them, remembered):
   - **CD:** the album art printed on the spinning disc.
   - **Jacket:** the cover in a jewel case.
   - **Back:** the back of the CD case with the album, artist and year and the full tracklist,

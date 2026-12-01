@@ -167,6 +167,8 @@ const overlayParam = () => {
 let overlay = false;
 let remoteDevice: Device | null = null;
 
+const RESTART_AFTER_MS = 3000;
+
 /** Every playback command goes through here, whichever mode is on. */
 const ctl = {
   ready: () => (mode === 'here' ? player !== null : true),
@@ -174,7 +176,11 @@ const ctl = {
   resume: () => (mode === 'here' ? player?.resume() : resumeRemote()),
   togglePlay: () => (mode === 'here' ? player?.togglePlay() : (state?.paused ?? true) ? ctl.resume() : ctl.pause()),
   next: () => (mode === 'here' ? player?.nextTrack() : remote.next().finally(pollSoon)),
-  previous: () => (mode === 'here' ? player?.previousTrack() : remote.previous().finally(pollSoon)),
+  /** Like a CD player: past the first 3 s, ⏮ restarts the song; tap again for the one before. */
+  previous: () => {
+    if (state && currentPos() > RESTART_AFTER_MS) return ctl.seek(0);
+    return mode === 'here' ? player?.previousTrack() : remote.previous().finally(pollSoon);
+  },
   seek: (ms: number) => (mode === 'here' ? player?.seek(ms) : remote.seek(ms).finally(pollSoon)),
   // Only the browser player's own volume; never touch the phone's volume in remote mode.
   setVolume: (v: number) => (mode === 'here' ? player?.setVolume(v) : Promise.resolve()),

@@ -489,7 +489,15 @@ button { font: inherit; color: inherit; }
   background: linear-gradient(125deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.06) 28%, rgba(255,255,255,0) 42%, rgba(255,255,255,0) 80%, rgba(255,255,255,0.08) 100%);
 }
 .jacket-art { position: absolute; inset: 0 0 0 7%; background: #222 center / cover no-repeat; }
-.disc-flip .disc { transition: opacity 0.35s ease; }
+.disc-flip .disc { transition: opacity 0.35s ease; filter: none; box-shadow: none; }
+/* The disc's shadow lives outside the 3D card: a filter on a backface-hidden element
+   inside preserve-3d renders as a stray oval in Firefox. */
+.disc-flip::before {
+  content: ''; position: absolute; inset: 6% 4% -6%; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(0,0,0,0.5), rgba(0,0,0,0.25) 70%, transparent);
+  transition: opacity 0.35s ease;
+}
+.disc-flip.view-jacket::before, .disc-flip.flipped::before { opacity: 0; }
 .disc-flip.view-jacket .jacket { opacity: 1; transform: none; }
 .disc-flip.view-jacket .disc { opacity: 0; pointer-events: none; }
 
@@ -543,3 +551,5 @@ html.overlay #screen-login, html.overlay #screen-start { background: rgba(14, 13
 html.overlay .flip-btn, html.overlay .case-back, html.overlay .volume { display: none !important; }
 html.overlay .disc-flip { width: var(--disc); height: var(--disc); }
 html.overlay .view-toggle, html.overlay .jacket, html.overlay .back-face { display: none !important; }
+html.overlay.no-shadow .disc-flip::before { display: none; }
+html.overlay .screen-player.idle .disc-flip::before { opacity: 0; transition: opacity 0.8s ease; }
